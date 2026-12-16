@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>抖音视频下载</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="title-row">
+      <h1>抖音视频下载</h1>
+      <div class="title-right">
+        <span id="total-count" class="badge">0 个视频</span>
+        <button id="settings-toggle" class="icon-btn" title="下载设置">⚙️</button>
+      </div>
+    </div>
+
+    <div id="settings-panel" class="settings-panel hidden">
+      <label class="setting-label" for="download-dir">自定义下载子目录（相对浏览器下载文件夹）</label>
+      <input
+        id="download-dir"
+        class="setting-input"
+        type="text"
+        placeholder="例如：抖音视频 或 抖音/{author}"
+      />
+      <div class="setting-hint">支持 <code>{author}</code> 自动按博主建文件夹，留空则存在默认下载目录。</div>
+      <label class="setting-check">
+        <input id="save-as" type="checkbox" />
+        <span>每次下载弹出“另存为”选择任意位置</span>
+      </label>
+      <div class="settings-actions">
+        <button id="save-settings-btn" class="btn primary">保存设置</button>
+        <span id="save-status" class="save-status"></span>
+      </div>
+    </div>
+
+    <div class="actions-row">
+      <button id="refresh-btn" class="btn secondary">刷新列表</button>
+      <button id="scroll-btn" class="btn secondary">下滑加载更多</button>
+    </div>
+    <div class="actions-row">
+      <button id="select-all-btn" class="btn secondary">全选 / 取消</button>
+      <button id="batch-btn" class="btn primary">批量下载 (0)</button>
+    </div>
+  </header>
+
+  <section id="preview-box" class="preview-box hidden">
+    <div class="preview-bar">
+      <span id="preview-title" class="preview-title">视频预览</span>
+      <button id="preview-close" class="preview-close">关闭</button>
+    </div>
+    <video id="preview-video" controls playsinline></video>
+  </section>
+
+  <main id="video-list" class="list">
+    <div class="empty">暂无捕获的视频，请在抖音页面浏览或播放视频。</div>
+  </main>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "douyinvod.com",
+      "resourceTypes": ["xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "douyincdn.com",
+      "resourceTypes": ["xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "bytevcloudapi.com",
+      "resourceTypes": ["xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "douyinpic.com",
+      "resourceTypes": ["image", "xmlhttprequest", "other"]
+    }
+  },
+  {
+    "id": 5,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "byteimg.com",
+      "resourceTypes": ["image", "xmlhttprequest", "other"]
+    }
+  },
+  {
+    "id": 6,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "zjcdn.com",
+      "resourceTypes": ["xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 7,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "toutiaovod.com",
+      "resourceTypes": ["xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 8,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "tiktokcdn.com",
+      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 9,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "tiktokcdn-us.com",
+      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 10,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "tiktokv.com",
+      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 11,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "muscdn.com",
+      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+    }
+  },
+  {
+    "id": 12,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "byteoversea.com",
+      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+    }
+  }
+]
