@@ -103,6 +103,7 @@ function updateBatchButton() {
 
 function openPreview(video, index) {
   previewTitle.textContent = `#${index + 1} ${video.desc || video.author}`;
+  if (!video.url) { setStatus('这条还没有直链，下载时会自动获取，暂不能预览'); return; }
   previewVideo.src = video.url;
   previewBox.classList.remove('hidden');
   previewVideo.play().catch(() => {});
@@ -200,14 +201,15 @@ function renderList() {
     btn.textContent = '下载';
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      btn.textContent = '下载中…';
-      const res = await chrome.runtime
-        .sendMessage({ type: 'DOWNLOAD_ONE', video: v })
-        .catch(() => null);
+      btn.textContent = v.needsResolve ? '获取直链…' : '下载中…';
+      const ready = await resolveIfNeeded(v, 0, 1);
+      const res = ready
+        ? await chrome.runtime.sendMessage({ type: 'DOWNLOAD_ONE', video: ready }).catch(() => null)
+        : null;
       btn.disabled = false;
       btn.textContent = res?.ok ? '已开始 ✓' : '重试';
       setStatus(
-        res?.ok ? '已开始下载' : `下载失败：${res?.error || '请刷新页面后重试'}`,
+        res?.ok ? '已开始下载' : `下载失败：${res?.error || '没拿到直链，请点开播放后再试'}`,
         res?.ok ? 'ok' : 'err'
       );
       setTimeout(() => { btn.textContent = '下载'; }, 2000);
@@ -296,6 +298,26 @@ document.getElementById('select-all-btn').addEventListener('click', () => {
   renderList();
 });
 
+
+// Placeholders (list data without a stream URL) are resolved one by one
+// through the page, paced by the anti-risk queue in inject.js.
+async function resolveIfNeeded(video, index, total) {
+  if (!video?.needsResolve && video?.url) return video;
+  if (currentTabId == null) currentTabId = await getActiveTabId();
+  if (currentTabId == null) return null;
+  if (total > 1) setStatus(`正在获取直链 ${index + 1}/${total}…`);
+  const res = await chrome.tabs
+    .sendMessage(currentTabId, { type: 'RESOLVE_VIDEO', id: video.id, detailUrl: video.detailUrl || '' })
+    .catch(() => null);
+  if (res?.video?.url) {
+    const merged = { ...video, ...res.video, needsResolve: false };
+    const at = videos.findIndex((v) => v.id === video.id);
+    if (at >= 0) videos[at] = merged;
+    return merged;
+  }
+  return null;
+}
+
 batchBtn.addEventListener('click', async () => {
   const selected = videos.filter((v) => selectedIds.has(v.id));
   const chosen = selected.filter((v) => !isDownloaded(v));
@@ -307,16 +329,23 @@ batchBtn.addEventListener('click', async () => {
   }
   batchRunning = true;
   updateBatchButton();
-  setStatus(`批量下载中 0/${chosen.length}…`);
-  const res = await chrome.runtime
-    .sendMessage({ type: 'DOWNLOAD_BATCH', videos: chosen })
-    .catch(() => null);
+  const readyList = [];
+  let resolveFailed = 0;
+  for (let i = 0; i < chosen.length; i++) {
+    const ready = await resolveIfNeeded(chosen[i], i, chosen.length);
+    if (ready) readyList.push(ready);
+    else resolveFailed++;
+  }
+  setStatus(`批量下载中 0/${readyList.length}…`);
+  const res = readyList.length
+    ? await chrome.runtime.sendMessage({ type: 'DOWNLOAD_BATCH', videos: readyList }).catch(() => null)
+    : { succeeded: 0, failed: 0 };
   batchRunning = false;
   updateBatchButton();
   if (res) {
     setStatus(
-      `批量下载完成：成功 ${res.succeeded}，失败 ${res.failed}${skipped ? `，跳过已下载 ${skipped}` : ''}`,
-      res.failed === 0 ? 'ok' : 'err'
+      `批量下载完成：成功 ${res.succeeded}，失败 ${res.failed + resolveFailed}${resolveFailed ? `（其中 ${resolveFailed} 条没拿到直链）` : ''}${skipped ? `，跳过已下载 ${skipped}` : ''}`,
+      res.failed + resolveFailed === 0 ? 'ok' : 'err'
     );
   } else {
     setStatus('批量下载失败，请重试', 'err');
