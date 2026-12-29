@@ -55,7 +55,7 @@
     }
 
     if (event.data?.type === 'YX_RESOLVED') {
-      const { awemeId, resolveId, video } = event.data;
+      const { awemeId, resolveId, video, error } = event.data;
       const key = resolveId || awemeId;
       const resolver = pendingResolvers.get(key) || (awemeId && pendingResolvers.get(awemeId));
       if (resolver) {
@@ -66,7 +66,7 @@
           syncToBackground([video]);
           updateBadgeCount();
         }
-        resolver(video || null);
+        resolver(video || null, error || null);
       }
       return;
     }
@@ -95,9 +95,10 @@
         if (targetEl) targetEl.removeAttribute('data-yx-resolve-id');
         resolve(null);
       }, 15000);
-      pendingResolvers.set(resolveId, (video) => {
+      pendingResolvers.set(resolveId, (video, error) => {
         clearTimeout(timer);
         if (targetEl) targetEl.removeAttribute('data-yx-resolve-id');
+        if (!video && error) resolveVideoOnDemand.lastError = error;
         resolve(video);
       });
       window.postMessage({ type: 'YX_RESOLVE', awemeId, resolveId, detailUrl }, location.origin);
@@ -172,7 +173,14 @@
       if (!video) {
         btn.innerHTML = ERR_SVG;
         setTimeout(() => { btn.innerHTML = ARROW_SVG; }, 1500);
-        toast('没拿到该视频链接，请点开播放后再试');
+        const err = resolveVideoOnDemand.lastError;
+        resolveVideoOnDemand.lastError = null;
+        toast(
+          err === 'risk' ? '平台触发了风控，已暂停自动获取，请稍后再试或点开播放下载'
+          : err === 'cap' ? '短时间获取太多，已暂停自动获取，过几分钟再试'
+          : err === 'cooldown' ? '自动获取冷却中，请稍后再试或点开播放下载'
+          : '没拿到该视频链接，请点开播放后再试'
+        );
         return;
       }
       await downloadWithFeedback(video, btn);
