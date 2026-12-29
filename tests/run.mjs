@@ -633,6 +633,25 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   ok('tiktok: highest bitrate selected first', v?.url === 'https://v16.tiktokcdn-us.com/high1080.mp4');
 }
 
+
+// ---- Facebook progressive_urls delivery payload ----
+{
+  const payload = { data: { video: {
+    id: '1499676871491305',
+    videoDeliveryResponseFragment: { videoDeliveryResponseResult: {
+      progressive_urls: [
+        { progressive_url: 'https://video.fbcdn.net/sd.mp4', metadata: { quality: 'sd' } },
+        { progressive_url: 'https://video.fbcdn.net/hd.mp4', metadata: { quality: 'hd' } }
+      ]
+    } }
+  } } };
+  const { sandbox, messages } = loadInject({ hostname: 'www.facebook.com', pathname: '/reel/1499676871491305', fetchPayload: payload });
+  await sandbox.fetch('https://www.facebook.com/api/graphql/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('facebook: progressive_urls hd selected', v?.url === 'https://video.fbcdn.net/hd.mp4');
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
