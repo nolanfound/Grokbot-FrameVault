@@ -1,4 +1,12 @@
 (() => {
+  const host = location.hostname;
+  const platform = host.endsWith('xiaohongshu.com')
+    ? 'xiaohongshu'
+    : host.includes('tiktok.com')
+      ? 'tiktok'
+      : 'douyin';
+  const platformName = { douyin: '抖音', tiktok: 'TikTok', xiaohongshu: '小红书' }[platform];
+
   const capturedMap = new Map();
   const pendingResolvers = new Map();
   let resolveSeq = 1;
@@ -9,8 +17,11 @@
 
   function getFallbackAuthor() {
     const title = document.title || '';
-    const cleaned = title.replace(/\s*[-–—]\s*抖音.*$/, '').replace(/的抖音$/, '').trim();
-    return cleaned || 'douyin_author';
+    const cleaned = title
+      .replace(/\s*[-–—]\s*(抖音|TikTok|小红书).*$/i, '')
+      .replace(/的(抖音|小红书)$/, '')
+      .trim();
+    return cleaned || `${platform}_author`;
   }
 
   function syncToBackground(videos) {
@@ -18,18 +29,32 @@
     chrome.runtime.sendMessage({ type: 'ADD_VIDEOS', videos }).catch(() => {});
   }
 
-  window.addEventListener('message', (event) => {
-    if (event.source !== window) return;
+  let toastTimer = null;
+  function toast(text) {
+    let el = document.getElementById('yx-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'yx-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
 
-    if (event.data?.type === 'DY_DL_RESET') {
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || event.origin !== location.origin) return;
+
+    if (event.data?.type === 'YX_RESET') {
       capturedMap.clear();
       updateBadgeCount();
-      decorateVideoCards();
       chrome.runtime.sendMessage({ type: 'RESET_VIDEOS' }).catch(() => {});
+      scheduleDecorate();
       return;
     }
 
-    if (event.data?.type === 'DY_DL_RESOLVED') {
+    if (event.data?.type === 'YX_RESOLVED') {
       const { awemeId, resolveId, video } = event.data;
       const key = resolveId || awemeId;
       const resolver = pendingResolvers.get(key) || (awemeId && pendingResolvers.get(awemeId));
@@ -46,10 +71,9 @@
       return;
     }
 
-    if (event.data?.type !== 'DY_DL_VIDEOS') return;
-    const incoming = event.data.videos || [];
+    if (event.data?.type !== 'YX_VIDEOS') return;
     const added = [];
-    for (const v of incoming) {
+    for (const v of event.data.videos || []) {
       if (!v?.id || !v?.url) continue;
       capturedMap.set(v.id, v);
       added.push(v);
@@ -57,131 +81,133 @@
     if (added.length > 0) {
       syncToBackground(added);
       updateBadgeCount();
-      decorateVideoCards();
+      scheduleDecorate();
     }
   });
 
   function resolveVideoOnDemand(targetEl, awemeId = null) {
-    if (awemeId && capturedMap.has(awemeId)) {
-      return Promise.resolve(capturedMap.get(awemeId));
-    }
-
+    if (awemeId && capturedMap.has(awemeId)) return Promise.resolve(capturedMap.get(awemeId));
     const resolveId = `r_${resolveSeq++}`;
-    if (targetEl) {
-      targetEl.setAttribute('data-dy-dl-resolve-id', resolveId);
-    }
-
+    if (targetEl) targetEl.setAttribute('data-yx-resolve-id', resolveId);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         pendingResolvers.delete(resolveId);
-        if (targetEl) targetEl.removeAttribute('data-dy-dl-resolve-id');
+        if (targetEl) targetEl.removeAttribute('data-yx-resolve-id');
         resolve(null);
-      }, 1500);
-
+      }, 1800);
       pendingResolvers.set(resolveId, (video) => {
         clearTimeout(timer);
-        if (targetEl) targetEl.removeAttribute('data-dy-dl-resolve-id');
+        if (targetEl) targetEl.removeAttribute('data-yx-resolve-id');
         resolve(video);
       });
-
-      window.postMessage({ type: 'DY_DL_RESOLVE', awemeId, resolveId }, '*');
+      window.postMessage({ type: 'YX_RESOLVE', awemeId, resolveId }, location.origin);
     });
   }
 
-  function extractAwemeIdFromHref(href) {
+  function extractIdFromHref(href) {
     if (!href) return null;
-    const videoMatch = href.match(/\/video\/(\d+)/);
-    if (videoMatch) return videoMatch[1];
-    const modalMatch = href.match(/[?&]modal_id=(\d+)/);
-    if (modalMatch) return modalMatch[1];
+    const patterns = platform === 'xiaohongshu'
+      ? [/\/(?:explore|discovery\/item)\/([0-9a-f]{16,32})/i]
+      : [/\/video\/(\d+)/, /[?&]modal_id=(\d+)/];
+    for (const re of patterns) {
+      const m = href.match(re);
+      if (m) return m[1];
+    }
     return null;
   }
 
-  function attachButton(containerEl, awemeId = null) {
-    if (!containerEl || containerEl.querySelector(':scope > .dy-card-dl-btn')) return;
+  function currentPageId() {
+    return extractIdFromHref(location.pathname + location.search);
+  }
 
-    const computedPos = window.getComputedStyle(containerEl).position;
-    if (computedPos === 'static') {
+  async function downloadWithFeedback(video, btn) {
+    if (btn) btn.disabled = true;
+    const res = await chrome.runtime
+      .sendMessage({ type: 'DOWNLOAD_ONE', video })
+      .catch(() => null);
+    if (btn) {
+      btn.innerHTML = res?.ok ? CHECK_SVG : ERR_SVG;
+      setTimeout(() => {
+        btn.innerHTML = ARROW_SVG;
+        btn.disabled = false;
+      }, 1500);
+    }
+    toast(res?.ok ? '已开始下载' : `下载失败：${res?.error || '请刷新页面后重试'}`);
+    return Boolean(res?.ok);
+  }
+
+  function attachButton(containerEl, awemeId = null) {
+    if (!containerEl || containerEl.querySelector(':scope > .yx-card-dl-btn')) return;
+    if (window.getComputedStyle(containerEl).position === 'static') {
       containerEl.style.position = 'relative';
     }
-
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'dy-card-dl-btn';
+    btn.className = 'yx-card-dl-btn';
     if (awemeId) btn.dataset.awemeId = awemeId;
     btn.innerHTML = ARROW_SVG;
-    btn.title = '下载该视频';
+    btn.title = '影匣：下载该视频';
+    btn.setAttribute('aria-label', '下载该视频');
 
     btn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-
       let video = await resolveVideoOnDemand(containerEl, awemeId);
       if (!video) {
         const videoEl = containerEl.querySelector('video');
         const src = videoEl?.currentSrc || videoEl?.src;
-        if (src && !src.startsWith('blob:')) {
+        if (src && src.startsWith('https://')) {
           video = {
             id: awemeId || `dom_${Date.now()}`,
+            platform,
             author: getFallbackAuthor(),
             desc: document.title,
-            url: src
+            url: src,
+            urls: [src]
           };
         }
       }
-
       if (!video) {
         btn.innerHTML = ERR_SVG;
-        setTimeout(() => {
-          btn.innerHTML = ARROW_SVG;
-        }, 1500);
+        setTimeout(() => { btn.innerHTML = ARROW_SVG; }, 1500);
+        toast('暂未捕获到该视频，请先点开播放再试');
         return;
       }
-
-      const res = await chrome.runtime.sendMessage({ type: 'DOWNLOAD_ONE', video }).catch(() => null);
-      btn.innerHTML = res?.ok ? CHECK_SVG : ERR_SVG;
-      setTimeout(() => {
-        btn.innerHTML = ARROW_SVG;
-      }, 1500);
+      await downloadWithFeedback(video, btn);
     });
-
     containerEl.appendChild(btn);
   }
 
+  function looksLikeVideoCard(link) {
+    if (platform !== 'xiaohongshu') return true;
+    const id = extractIdFromHref(link.getAttribute('href'));
+    if (id && capturedMap.has(id)) return true;
+    const card = link.closest('section, [class*="note-item"], [class*="noteItem"]') || link;
+    if (card.querySelector('video')) return true;
+    if (card.querySelector('[class*="play-icon"], [class*="playIcon"], [class*="video-icon"]')) return true;
+    return /\b\d{1,2}:\d{2}\b/.test(card.textContent || '');
+  }
+
   function decorateVideoCards() {
-    // 1. Standard <a> video cards (Douyin profile/search, TikTok cards)
-    const links = document.querySelectorAll('a[href*="/video/"], a[href*="modal_id="]');
-    for (const link of links) {
-      const awemeId = extractAwemeIdFromHref(link.getAttribute('href'));
+    const linkSelector = platform === 'xiaohongshu'
+      ? 'a[href*="/explore/"], a[href*="/discovery/item/"]'
+      : 'a[href*="/video/"], a[href*="modal_id="]';
+    for (const link of document.querySelectorAll(linkSelector)) {
+      const awemeId = extractIdFromHref(link.getAttribute('href'));
       if (!awemeId) continue;
       const rect = link.getBoundingClientRect();
       if (rect.width < 90 || rect.height < 90) continue;
+      if (!looksLikeVideoCard(link)) continue;
       attachButton(link, awemeId);
     }
 
-    // 2. Inline <video> players (e.g. /jingxuan hero player or feed player)
-    const videoEls = document.querySelectorAll('video');
-    for (const v of videoEls) {
+    for (const v of document.querySelectorAll('video')) {
       const rect = v.getBoundingClientRect();
       if (rect.width < 150 || rect.height < 120) continue;
       const wrapper = v.parentElement;
-      if (wrapper && !wrapper.closest('#dy-dl-floating')) {
-        attachButton(wrapper, null);
-      }
-    }
-
-    // 3. Cover <img> cards without <a> links (e.g. /jingxuan grid cards)
-    const imgs = document.querySelectorAll('main img, [class*="feed"] img, [class*="card"] img, [class*="video"] img');
-    for (const img of imgs) {
-      if (img.closest('a[href*="/video/"], a[href*="modal_id="], header, nav')) continue;
-      const rect = img.getBoundingClientRect();
-      if (rect.width < 150 || rect.height < 100) continue;
-      // Skip user avatars (usually square & small)
-      if (rect.width <= 100 && Math.abs(rect.width - rect.height) < 10) continue;
-      const wrapper = img.parentElement;
-      if (wrapper && wrapper.getBoundingClientRect().height >= 100) {
-        attachButton(wrapper, null);
+      if (wrapper && !wrapper.closest('#yx-floating')) {
+        attachButton(wrapper, currentPageId());
       }
     }
   }
@@ -192,73 +218,79 @@
     decorateTimer = setTimeout(() => {
       decorateTimer = null;
       decorateVideoCards();
-    }, 250);
+    }, 350);
   }
 
-  function getActiveVideoFromDOM() {
+  async function getActiveVideo() {
+    const pageId = currentPageId();
+    if (pageId && capturedMap.has(pageId)) return capturedMap.get(pageId);
+
     const videos = Array.from(document.querySelectorAll('video'));
-    const visible = videos.find((el) => {
-      const rect = el.getBoundingClientRect();
-      return rect.width > 100 && rect.height > 100 && rect.bottom > 0 && rect.top < window.innerHeight;
-    });
-    const target = visible || videos[0];
-    if (!target) return null;
+    const visible = videos
+      .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+      .filter(({ rect }) => rect.width > 100 && rect.height > 100 && rect.bottom > 0 && rect.top < window.innerHeight)
+      .sort((a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height)[0]?.el;
 
-    const match = location.pathname.match(/\/video\/(\d+)/);
-    if (match && capturedMap.has(match[1])) {
-      return capturedMap.get(match[1]);
-    }
+    const resolved = await resolveVideoOnDemand(visible?.parentElement || null, pageId);
+    if (resolved) return resolved;
 
-    const src = target.currentSrc || target.src;
-    if (src && !src.startsWith('blob:')) {
+    const src = visible?.currentSrc || visible?.src;
+    if (src && src.startsWith('https://')) {
       return {
-        id: match?.[1] || `dom_${Date.now()}`,
+        id: pageId || `dom_${Date.now()}`,
+        platform,
         author: getFallbackAuthor(),
         desc: document.title,
-        url: src
+        url: src,
+        urls: [src]
       };
     }
-
+    // Feed pages: the most recently captured item is usually the one on
+    // screen, but only trust it when nothing else identifies the video.
     const all = Array.from(capturedMap.values());
-    return all.length > 0 ? all[all.length - 1] : null;
+    return all.length === 1 ? all[0] : null;
   }
 
   const container = document.createElement('div');
-  container.id = 'dy-dl-floating';
-  container.innerHTML = `
-    <button id="dy-dl-single-btn" title="下载当前正在播放的视频">下载当前视频</button>
-    <button id="dy-dl-panel-btn" title="打开侧边栏批量下载">批量列表 (<span id="dy-dl-count">0</span>)</button>
-  `;
+  container.id = 'yx-floating';
+  const singleBtn = document.createElement('button');
+  singleBtn.id = 'yx-single-btn';
+  singleBtn.type = 'button';
+  singleBtn.title = `下载当前正在播放的${platformName}视频`;
+  singleBtn.textContent = '下载当前视频';
+  const panelBtn = document.createElement('button');
+  panelBtn.id = 'yx-panel-btn';
+  panelBtn.type = 'button';
+  panelBtn.title = '打开影匣侧边栏批量下载';
+  panelBtn.textContent = '批量列表 (0)';
+  container.append(singleBtn, panelBtn);
+
+  function updateBadgeCount() {
+    panelBtn.textContent = `批量列表 (${capturedMap.size})`;
+  }
 
   function mountUI() {
     if (!document.body) return;
-    if (!document.getElementById('dy-dl-floating')) {
+    if (!document.getElementById('yx-floating')) {
       document.body.appendChild(container);
-
-      document.getElementById('dy-dl-single-btn').addEventListener('click', () => {
-        const video = getActiveVideoFromDOM();
+      singleBtn.addEventListener('click', async () => {
+        singleBtn.disabled = true;
+        const video = await getActiveVideo();
+        singleBtn.disabled = false;
         if (!video) {
-          alert('暂未捕获到当前视频地址，请播放视频或刷新页面后重试。');
+          toast('暂未捕获到当前视频，请播放视频或刷新页面后重试');
           return;
         }
-        chrome.runtime.sendMessage({ type: 'DOWNLOAD_ONE', video });
+        await downloadWithFeedback(video, null);
       });
-
-      document.getElementById('dy-dl-panel-btn').addEventListener('click', () => {
-        chrome.runtime.sendMessage({ type: 'OPEN_SIDE_PANEL' });
+      panelBtn.addEventListener('click', () => {
+        chrome.runtime.sendMessage({ type: 'OPEN_SIDE_PANEL' }).catch(() => {});
       });
     }
-
     decorateVideoCards();
-
     const observer = new MutationObserver(scheduleDecorate);
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('scroll', scheduleDecorate, { passive: true });
-  }
-
-  function updateBadgeCount() {
-    const el = document.getElementById('dy-dl-count');
-    if (el) el.textContent = String(capturedMap.size);
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -271,6 +303,7 @@
       sendResponse({ ok: true });
       return true;
     }
+    return false;
   });
 
   if (document.readyState === 'loading') {
