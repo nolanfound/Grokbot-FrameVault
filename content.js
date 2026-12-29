@@ -373,7 +373,9 @@
       // measure that instead.
       const card = platform === 'xiaohongshu'
         ? link.closest('section, [class*="note-item"], [class*="noteItem"]')
-        : null;
+        : platform === 'tiktok' || platform === 'douyin'
+          ? link.closest('[data-e2e*="item"], [class*="ItemContainer"], [class*="item-container"], li')
+          : null;
       const target = card || link;
       const rect = target.getBoundingClientRect();
       if (rect.width < 90 || rect.height < 90) continue;
