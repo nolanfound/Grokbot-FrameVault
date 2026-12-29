@@ -228,7 +228,7 @@
 
   async function downloadWithFeedback(video, btn) {
     if (btn) btn.disabled = true;
-    if (platform === 'facebook' || platform === 'instagram') {
+    if (platform === 'facebook') {
       const okAnchor = await downloadViaAnchor(video);
       if (btn) {
         btn.innerHTML = okAnchor ? CHECK_SVG : ERR_SVG;
