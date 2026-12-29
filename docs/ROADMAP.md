@@ -17,12 +17,10 @@ Goal: support as many video platforms as practical while staying small.
 
 - v1.1.0：抖音 + TikTok（初始版）
 - v2.0.0：抖音 + TikTok + 小红书；改名「影匣」；权限收窄；下载地址白名单校验
-- v2.1（未发布）：详情页自动补直链 + 防风控节奏；新增 X + Instagram + Facebook + LinkedIn
-  - X：GraphQL `video_info.variants` 里最高码率 MP4，CDN 为 video.twimg.com，避开 m3u8 分片
-  - Instagram：Reels / 帖子视频，`video_versions` 最大尺寸，CDN 为 cdninstagram / fbcdn；详情页可能撞登录墙，失败时降级提示
-  - Facebook：`playable_url` / `browser_native_hd_url` 等可直接保存的 MP4；DASH 音视频分轨不处理，无渐进式 MP4 时跳过
-  - LinkedIn：`progressiveStreams` 的 dms.licdn.com MP4；无 activity id 时用直链路径哈希作 id，稳定性有限
-  - 四个新平台都需要在登录态下实测后才发布（当前仅合成样本测试通过）
+- v2.1（未发布）：详情页自动补直链 + 防风控节奏；新增 Instagram + LinkedIn
+  - Instagram：Reels / 帖子视频，`video_versions` 最大尺寸，CDN 为 cdninstagram；详情页可能撞登录墙，失败时降级提示
+  - LinkedIn：`progressiveStreams` / `playerParams.playlist[].sources` 的 dms.licdn.com MP4；无 activity id 时用直链路径哈希作 id，稳定性有限
+- v2.2.0：抖音 + TikTok + 小红书 + Instagram + LinkedIn 五平台。X、Facebook 已移除、暂不支持（实测不可靠，2026-12-29 决定去掉）
 - 之后候选：Bilibili、快手、微博、Pinterest、Reddit（按用户需求排序）
 
 ## 明确不做 / Out of scope
