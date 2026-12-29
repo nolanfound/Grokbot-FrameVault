@@ -228,14 +228,24 @@
       e.stopPropagation();
       e.stopImmediatePropagation();
       toast('正在获取视频链接…');
-      let video = await resolveVideoOnDemand(containerEl, awemeId, detailUrl);
-      if (!video?.url) video = await resolveViaHiddenFrame(awemeId, detailUrl) || video;
+      let effectiveId = awemeId;
+      let effectiveDetail = detailUrl;
+      if (!effectiveId) {
+        const post = containerEl.closest('article, [role="article"]') || containerEl.parentElement;
+        const found = post ? findCardLink(post) : null;
+        if (found) { effectiveId = found.id; effectiveDetail = found.href; }
+      }
+      const cachedHit = effectiveId ? capturedMap.get(effectiveId) : null;
+      let video = cachedHit?.url
+        ? cachedHit
+        : await resolveVideoOnDemand(containerEl, effectiveId, effectiveDetail);
+      if (!video?.url && platform !== 'instagram') video = await resolveViaHiddenFrame(effectiveId, effectiveDetail) || video;
       if (!video) {
         const videoEl = containerEl.querySelector('video');
         const src = videoEl?.currentSrc || videoEl?.src;
         if (src && src.startsWith('https://')) {
           video = {
-            id: awemeId || `dom_${Date.now()}`,
+            id: effectiveId || `dom_${Date.now()}`,
             platform,
             author: getFallbackAuthor(),
             desc: document.title,
