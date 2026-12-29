@@ -33,7 +33,8 @@
 .yx-card-dl-btn {
   position: absolute;
   top: 8px;
-  right: 8px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 30;
   width: 28px;
   height: 28px;
@@ -55,7 +56,7 @@
 .yx-card-dl-btn:hover {
   background: #7c6cff;
   border-color: #7c6cff;
-  transform: scale(1.08);
+  transform: translateX(-50%) scale(1.08);
 }
 
 #yx-toast {
