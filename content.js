@@ -30,9 +30,22 @@
     return cleaned || `${platform}_author`;
   }
 
+  // After the extension is reloaded/updated, content scripts in already
+  // open pages lose their context and chrome.runtime access throws
+  // synchronously. Never let that surface as an extension error.
+  function safeSend(msg) {
+    try {
+      const p = chrome.runtime.sendMessage(msg);
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      return p;
+    } catch (_) {
+      return Promise.resolve(null);
+    }
+  }
+
   function syncToBackground(videos) {
     if (!videos || videos.length === 0) return;
-    chrome.runtime.sendMessage({ type: 'ADD_VIDEOS', videos }).catch(() => {});
+    safeSend({ type: 'ADD_VIDEOS', videos });
   }
 
   let toastTimer = null;
@@ -55,7 +68,7 @@
     if (event.data?.type === 'YX_RESET') {
       capturedMap.clear();
       updateBadgeCount();
-      chrome.runtime.sendMessage({ type: 'RESET_VIDEOS' }).catch(() => {});
+      safeSend({ type: 'RESET_VIDEOS' });
       scheduleDecorate();
       return;
     }
@@ -107,7 +120,10 @@
         if (!video && error) resolveVideoOnDemand.lastError = error;
         resolve(video);
       });
-      chrome.storage.local.get(['detailResolveRisky']).catch(() => ({})).then((data) => {
+      Promise.resolve()
+        .then(() => chrome.storage.local.get(['detailResolveRisky']))
+        .catch(() => ({}))
+        .then((data) => {
         window.postMessage(
           { type: 'YX_RESOLVE', awemeId, resolveId, detailUrl, allowDetail: Boolean(data?.detailResolveRisky) },
           location.origin
@@ -142,9 +158,7 @@
 
   async function downloadWithFeedback(video, btn) {
     if (btn) btn.disabled = true;
-    const res = await chrome.runtime
-      .sendMessage({ type: 'DOWNLOAD_ONE', video })
-      .catch(() => null);
+    const res = await safeSend({ type: 'DOWNLOAD_ONE', video }).catch(() => null);
     if (btn) {
       btn.innerHTML = res?.ok ? CHECK_SVG : ERR_SVG;
       setTimeout(() => {
@@ -346,7 +360,7 @@
         await downloadWithFeedback(video, null);
       });
       panelBtn.addEventListener('click', () => {
-        chrome.runtime.sendMessage({ type: 'OPEN_SIDE_PANEL' }).catch(() => {});
+        safeSend({ type: 'OPEN_SIDE_PANEL' });
       });
     }
     decorateVideoCards();
