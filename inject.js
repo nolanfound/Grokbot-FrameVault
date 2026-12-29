@@ -592,7 +592,12 @@
         textOf(obj.title) || textOf(obj.text),
       cover: normalizeUrl(
         obj.thumbnail?.url || obj.poster || obj.image?.url ||
-        obj.thumbnails?.[0]?.url || ''
+        obj.thumbnails?.[0]?.url ||
+        obj.playerParams?.poster || obj.playerParams?.thumbnail ||
+        obj.playerParams?.playlist?.[0]?.poster ||
+        obj.playerParams?.playlist?.[0]?.image ||
+        obj.playerParams?.playlist?.[0]?.thumbnail?.url ||
+        obj.playlist?.[0]?.poster || ''
       ),
       createTime: toEpochSeconds(obj.createdAt ?? obj.publishedAt ?? obj.created_time),
       duration: Number.isFinite(durationMs) && durationMs > 0
