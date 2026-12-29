@@ -309,7 +309,7 @@
       found.push(video);
     });
     if (found.length) {
-      updateBadge();
+      updateBadgeCount();
       syncToBackground(found);
       scheduleDecorate();
     }
