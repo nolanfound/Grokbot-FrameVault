@@ -443,14 +443,32 @@
   }
 
   function toFacebookVideoObj(obj) {
+    // Newer delivery payload: progressive_urls with quality metadata.
+    const delivery =
+      obj.videoDeliveryResponseFragment?.videoDeliveryResponseResult ||
+      obj.videoDeliveryResponseResult ||
+      obj;
+    const progressive = Array.isArray(delivery.progressive_urls)
+      ? [...delivery.progressive_urls]
+          .sort((a, b) => {
+            const rank = (q) => (/hd/i.test(q || '') ? 2 : /sd/i.test(q || '') ? 1 : 0);
+            return rank(b?.metadata?.quality) - rank(a?.metadata?.quality);
+          })
+          .map((p) => p?.progressive_url)
+      : [];
     const rawUrls = [
+      ...progressive,
       obj.playable_url_quality_hd,
       obj.browser_native_hd_url,
+      obj.hd_src_no_ratelimit,
       obj.hd_src,
       obj.playable_url,
       obj.browser_native_sd_url,
+      obj.sd_src_no_ratelimit,
       obj.sd_src,
+      obj.videoDeliveryLegacyFields?.playable_url_quality_hd,
       obj.videoDeliveryLegacyFields?.browser_native_hd_url,
+      obj.videoDeliveryLegacyFields?.playable_url,
       obj.videoDeliveryLegacyFields?.browser_native_sd_url
     ];
     // Only directly-playable progressive MP4s. DASH manifests
@@ -617,6 +635,8 @@
       if (isNewPlatform && (
         obj.video_info || obj.video_versions || obj.playable_url ||
         obj.browser_native_hd_url || obj.browser_native_sd_url ||
+        obj.hd_src || obj.sd_src || obj.progressive_urls ||
+        obj.videoDeliveryResponseFragment ||
         obj.progressiveStreams || obj.streamingLocations ||
         obj.videoPlayMetadata || obj.legacy?.extended_entities ||
         obj.extended_entities || obj.media?.video_versions
