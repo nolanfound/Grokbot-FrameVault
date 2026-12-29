@@ -11,11 +11,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
       }
       const blob = await res.blob();
-      if (blob.size <= 10240) {
-        sendResponse({ ok: false, status: res.status, size: blob.size });
+      const type = (blob.type || res.headers.get('content-type') || '').toLowerCase();
+      const looksVideo = type.startsWith('video/') || type.includes('octet-stream') || type === '';
+      if (!looksVideo || blob.size <= 10240) {
+        sendResponse({ ok: false, status: res.status, size: blob.size, type });
         return;
       }
-      sendResponse({ ok: true, blobUrl: URL.createObjectURL(blob), size: blob.size });
+      const typed = type.startsWith('video/') ? blob : new Blob([blob], { type: 'video/mp4' });
+      sendResponse({ ok: true, blobUrl: URL.createObjectURL(typed), size: blob.size, type });
     } catch (err) {
       sendResponse({ ok: false, error: String(err?.message || err) });
     }
