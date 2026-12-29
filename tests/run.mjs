@@ -16,7 +16,7 @@ function ok(name, cond) {
   console.log(`ok - ${name}`);
 }
 
-function loadInject({ hostname, pathname = '/', initialState = null, fetchPayload = null, detailHtml = null }) {
+function loadInject({ hostname, pathname = '/', initialState = null, fetchPayload = null, detailHtml = null, detailStatus = 200, fetchCounter = null }) {
   const messages = [];
   const handlers = {};
   const sandbox = {
@@ -45,14 +45,18 @@ function loadInject({ hostname, pathname = '/', initialState = null, fetchPayloa
       send() {}
       addEventListener() {}
     },
-    fetch: async () => ({
-      ok: true,
+    fetch: async () => {
+      if (fetchCounter) fetchCounter.count++;
+      return {
+      ok: detailStatus >= 200 && detailStatus < 300,
+      status: detailStatus,
       headers: { get: () => 'application/json' },
       text: async () => detailHtml || '',
       clone() {
         return { json: async () => fetchPayload };
       }
-    }),
+      };
+    },
     postMessage(msg) { messages.push(msg); },
     addEventListener(type, fn) { handlers[type] = fn; }
   };
@@ -400,6 +404,24 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     data: { type: 'YX_RESOLVE', awemeId: '7300000000000000088', resolveId: 'r_tt', detailUrl: 'https://www.tiktok.com/@creator5/video/7300000000000000088' } });
   const v = messages.find((m) => m.type === 'YX_RESOLVED')?.video;
   ok('detail resolve: tiktok universal data', v?.url === 'https://v16.tiktokcdn.com/detail.mp4');
+}
+
+
+{
+  const counter = { count: 0 };
+  const { sandbox, messages, handlers } = loadInject({
+    hostname: 'www.douyin.com', pathname: '/jingxuan',
+    detailHtml: '<html></html>', detailStatus: 403, fetchCounter: counter
+  });
+  const src = vm.runInContext('window', sandbox);
+  await handlers.message({ source: src, origin: 'https://www.douyin.com',
+    data: { type: 'YX_RESOLVE', awemeId: '7300000000000000077', resolveId: 'r_risk1' } });
+  const first = messages.filter((m) => m.type === 'YX_RESOLVED').at(-1);
+  await handlers.message({ source: src, origin: 'https://www.douyin.com',
+    data: { type: 'YX_RESOLVE', awemeId: '7300000000000000066', resolveId: 'r_risk2' } });
+  const second = messages.filter((m) => m.type === 'YX_RESOLVED').at(-1);
+  ok('anti-risk: 403 stops and cools down, no retry fetch',
+    first.error === 'risk' && second.error === 'cooldown' && counter.count === 1);
 }
 
 // ---- Manifest / package sanity ----
