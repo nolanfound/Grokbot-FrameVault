@@ -653,7 +653,7 @@
     }
     if (isXhs) {
       try {
-        if (window.__INITIAL_STATE__) found.push(...scanObject(window.__INITIAL_STATE__, targetId, 10));
+        if (window.__INITIAL_STATE__) found.push(...scanObject(window.__INITIAL_STATE__, targetId, 12, 60000));
       } catch (_) {}
       return found;
     }
