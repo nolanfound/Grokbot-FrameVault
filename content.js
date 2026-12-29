@@ -143,7 +143,7 @@
     });
   }
 
-  function resolveVideoOnDemand(targetEl, awemeId = null, detailUrl = null) {
+  function resolveVideoOnDemand(targetEl, awemeId = null, detailUrl = null, explicit = false) {
     const cached = awemeId ? capturedMap.get(awemeId) : null;
     if (cached?.url) return Promise.resolve(cached);
     const resolveId = `r_${resolveSeq++}`;
@@ -165,7 +165,7 @@
         .catch(() => ({}))
         .then((data) => {
         window.postMessage(
-          { type: 'YX_RESOLVE', awemeId, resolveId, detailUrl, allowDetail: Boolean(data?.detailResolveRisky) },
+          { type: 'YX_RESOLVE', awemeId, resolveId, detailUrl, allowDetail: Boolean(data?.detailResolveRisky) || explicit },
           location.origin
         );
       });
@@ -238,7 +238,7 @@
       const cachedHit = effectiveId ? capturedMap.get(effectiveId) : null;
       let video = cachedHit?.url
         ? cachedHit
-        : await resolveVideoOnDemand(containerEl, effectiveId, effectiveDetail);
+        : await resolveVideoOnDemand(containerEl, effectiveId, effectiveDetail, true);
       if (!video?.url && platform !== 'instagram') video = await resolveViaHiddenFrame(effectiveId, effectiveDetail) || video;
       if (!video) {
         const videoEl = containerEl.querySelector('video');
@@ -336,21 +336,29 @@
   // with; streams are resolved on download.
   let domCollectTimer = null;
   function collectDomPlaceholders() {
-    if (platform !== 'xiaohongshu') return;
-    if (!location.pathname.startsWith('/user/profile/')) return;
-    const author = document.querySelector('.user-name, [class*="userName"], h1')?.textContent?.trim() || 'xiaohongshu_author';
+    const isXhsProfile = platform === 'xiaohongshu' && location.pathname.startsWith('/user/profile/');
+    const isFb = platform === 'facebook';
+    if (!isXhsProfile && !isFb) return;
+    const author = document.querySelector('.user-name, [class*="userName"], h1')?.textContent?.trim() ||
+      (isFb ? 'facebook_author' : 'xiaohongshu_author');
     const found = [];
-    document.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').forEach((link) => {
+    const selector = isFb
+      ? 'a[href*="/reel/"], a[href*="/videos/"]'
+      : 'a[href*="/explore/"], a[href*="/discovery/item/"]';
+    document.querySelectorAll(selector).forEach((link) => {
       const href = link.getAttribute('href') || '';
       const id = extractIdFromHref(href);
       if (!id || capturedMap.has(id)) return;
       const card = link.closest('section, [class*="note-item"], [class*="noteItem"]') || link;
-      const img = card.querySelector('img');
-      const title = card.querySelector('[class*="title"], [class*="desc"]')?.textContent?.trim() || '';
+      const img = card.querySelector('img') || link.querySelector('img');
+      const title = card.querySelector('[class*="title"], [class*="desc"]')?.textContent?.trim() ||
+        link.getAttribute('aria-label') || '';
       const video = {
         id, platform, author, desc: title.slice(0, 200),
         cover: img?.src || '', createTime: null, duration: null,
-        pageUrl: `https://www.xiaohongshu.com/explore/${id}`,
+        pageUrl: isFb
+          ? `https://www.facebook.com/reel/${id}`
+          : `https://www.xiaohongshu.com/explore/${id}`,
         detailUrl: new URL(href, location.origin).href,
         url: '', urls: [], needsResolve: true
       };
@@ -433,7 +441,7 @@
       .filter(({ rect }) => rect.width > 100 && rect.height > 100 && rect.bottom > 0 && rect.top < window.innerHeight)
       .sort((a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height)[0]?.el;
 
-    const resolved = await resolveVideoOnDemand(visible?.parentElement || null, pageId);
+    const resolved = await resolveVideoOnDemand(visible?.parentElement || null, pageId, null, true);
     if (resolved) return resolved;
 
     const src = visible?.currentSrc || visible?.src;
@@ -508,7 +516,7 @@
     }
     if (msg?.type === 'RESOLVE_VIDEO') {
       const detailUrl = msg.detailUrl || capturedMap.get(msg.id)?.detailUrl || null;
-      resolveVideoOnDemand(null, msg.id || null, detailUrl)
+      resolveVideoOnDemand(null, msg.id || null, detailUrl, true)
         .then(async (video) => {
           if (!video?.url) video = await resolveViaHiddenFrame(msg.id, detailUrl);
           sendResponse({ video: video || null, error: resolveVideoOnDemand.lastError || null });
