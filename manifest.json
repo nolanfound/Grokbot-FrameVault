@@ -104,7 +104,8 @@
     "downloads",
     "sidePanel",
     "declarativeNetRequestWithHostAccess",
-    "storage"
+    "storage",
+    "offscreen"
   ],
   "short_name": "__MSG_appShortName__",
   "side_panel": {
