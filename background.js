@@ -7,9 +7,7 @@ const PLATFORM_HOSTS = {
   douyin: ['douyin.com'],
   tiktok: ['tiktok.com'],
   xiaohongshu: ['xiaohongshu.com'],
-  x: ['x.com', 'twitter.com'],
   instagram: ['instagram.com'],
-  facebook: ['facebook.com'],
   linkedin: ['linkedin.com']
 };
 // Only these CDN suffixes may ever be downloaded or previewed. This stops a
@@ -21,13 +19,12 @@ const ALLOWED_MEDIA_SUFFIXES = [
   'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'muscdn.com',
   'byteoversea.com', 'ibytedtos.com', 'tiktok.com',
   'xhscdn.com', 'xhscdn.net', 'xiaohongshu.com',
-  'twimg.com', 'x.com', 'twitter.com',
-  'cdninstagram.com', 'fbcdn.net', 'instagram.com', 'facebook.com',
+  'cdninstagram.com', 'instagram.com',
   'licdn.com', 'linkedin.com'
 ];
 const PLATFORM_LABEL = {
   douyin: 'douyin', tiktok: 'tiktok', xiaohongshu: 'xiaohongshu',
-  x: 'x', instagram: 'instagram', facebook: 'facebook', linkedin: 'linkedin'
+  instagram: 'instagram', linkedin: 'linkedin'
 };
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -358,25 +355,6 @@ async function downloadCaption(video, videoFilename) {
 }
 
 
-let offscreenCreating = null;
-async function ensureOffscreen() {
-  if (await chrome.offscreen.hasDocument().catch(() => false)) return;
-  if (!offscreenCreating) {
-    offscreenCreating = chrome.offscreen.createDocument({
-      url: 'offscreen.html',
-      reasons: ['BLOBS'],
-      justification: 'Fetch video bytes and create a blob URL for download'
-    }).catch(() => {}).finally(() => { offscreenCreating = null; });
-  }
-  await offscreenCreating;
-}
-
-async function fetchBlobUrl(url) {
-  await ensureOffscreen();
-  const res = await chrome.runtime.sendMessage({ type: 'YX_FETCH_BLOB', url }).catch(() => null);
-  return res?.ok ? res : null;
-}
-
 // downloads.download resolves even on HTTP errors; completion only
 // shows up in onChanged. Wait for the real outcome.
 function waitDownloadDone(downloadId, timeoutMs = 10 * 60 * 1000) {
@@ -404,20 +382,7 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
   const settings = await getDownloadSettings();
   const filename = buildFilename(video, settings.downloadDir);
   downloadNamesByUrl.set(workingUrl, filename);
-  // Facebook/Instagram CDN direct downloads intermittently fail in
-  // chrome.downloads; fetch to a Blob first, then save the Blob.
-  let downloadUrl = workingUrl;
-  if (video.platform === 'facebook') {
-    let lastInfo = null;
-    downloadUrl = null;
-    for (const candidate of [workingUrl, ...video.urls.filter((u) => u !== workingUrl)]) {
-      const got = await fetchBlobUrl(candidate);
-      if (got) { downloadUrl = got.blobUrl; break; }
-    }
-    if (!downloadUrl) {
-      throw new Error('直链返回的不是视频文件（可能已过期），请刷新页面后重试');
-    }
-  }
+  const downloadUrl = workingUrl;
   downloadNamesByUrl.set(downloadUrl, filename);
   try {
     const downloadId = await chrome.downloads.download({
@@ -579,7 +544,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         chrome.runtime.sendMessage({
           type: 'BATCH_PROGRESS', done: i + 1, total: list.length, ok, failed
         }).catch(() => {});
-        const risky = ['x', 'instagram', 'facebook', 'linkedin'].includes(senderPlatform);
+        const risky = ['instagram', 'linkedin'].includes(senderPlatform);
         await new Promise((r) => setTimeout(r, risky ? 800 + Math.random() * 1200 : 400 + Math.random() * 600));
       }
       sendResponse({ ok: failed === 0, count: list.length, succeeded: ok, failed });
