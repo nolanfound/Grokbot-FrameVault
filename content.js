@@ -1,16 +1,14 @@
 (() => {
   const host = location.hostname;
   const platform =
-    host === 'x.com' || host.endsWith('.x.com') || host.endsWith('twitter.com') ? 'x'
-    : host.endsWith('instagram.com') ? 'instagram'
-    : host.endsWith('facebook.com') ? 'facebook'
+    host.endsWith('instagram.com') ? 'instagram'
     : host.endsWith('linkedin.com') ? 'linkedin'
     : host.endsWith('xiaohongshu.com') ? 'xiaohongshu'
     : host.includes('tiktok.com') ? 'tiktok'
     : 'douyin';
   const platformName = {
     douyin: '抖音', tiktok: 'TikTok', xiaohongshu: '小红书',
-    x: 'X', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn'
+    instagram: 'Instagram', linkedin: 'LinkedIn'
   }[platform];
 
   const capturedMap = new Map();
@@ -25,7 +23,7 @@
   function getFallbackAuthor() {
     const title = document.title || '';
     const cleaned = title
-      .replace(/\s*[-–—]\s*(抖音|TikTok|小红书|X|Instagram|Facebook|LinkedIn).*$/i, '')
+      .replace(/\s*[-–—]\s*(抖音|TikTok|小红书|Instagram|LinkedIn).*$/i, '')
       .replace(/的(抖音|小红书)$/, '')
       .trim();
     return cleaned || `${platform}_author`;
@@ -176,15 +174,11 @@
     if (!href) return null;
     const patterns = platform === 'xiaohongshu'
       ? [/\/(?:explore|discovery\/item)\/([0-9a-f]{16,32})/i]
-      : platform === 'x'
-        ? [/\/status\/(\d+)/]
-        : platform === 'instagram'
-          ? [/\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/]
-          : platform === 'facebook'
-            ? [/\/videos\/(\d+)/, /\/reel\/(\d+)/, /[?&]v=(\d+)/]
-            : platform === 'linkedin'
-              ? [/activity[:-](\d{10,})/, /\/posts\/[^/?#]*-(\d{10,})-/]
-              : [/\/video\/(\d+)/, /[?&]modal_id=(\d+)/];
+      : platform === 'instagram'
+        ? [/\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/]
+        : platform === 'linkedin'
+          ? [/activity[:-](\d{10,})/, /\/posts\/[^/?#]*-(\d{10,})-/]
+          : [/\/video\/(\d+)/, /[?&]modal_id=(\d+)/];
     for (const re of patterns) {
       const m = href.match(re);
       if (m) return m[1];
@@ -197,46 +191,8 @@
   }
 
 
-  // Facebook/Instagram: download via page-context blob + anchor click.
-  // chrome.downloads kept renaming/failing these; the anchor path lets
-  // us pin filename and MIME type ourselves.
-  async function downloadViaAnchor(video) {
-    const candidates = [video.url, ...(video.urls || [])].filter(Boolean);
-    for (const url of [...new Set(candidates)]) {
-      try {
-        const res = await fetch(url, { credentials: 'include' });
-        if (!res.ok) continue;
-        const blob = await res.blob();
-        const type = (blob.type || '').toLowerCase();
-        if (type.startsWith('text/') || blob.size <= 10240) continue;
-        const typed = new Blob([blob], { type: 'video/mp4' });
-        const objectUrl = URL.createObjectURL(typed);
-        const author = String(video.author || 'author').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 40);
-        const a = document.createElement('a');
-        a.href = objectUrl;
-        a.download = `${platform}_${author}_${Math.random().toString(36).slice(2, 8)}.mp4`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-        safeSend({ type: 'MARK_DOWNLOADED', video, filename: a.download });
-        return true;
-      } catch (_) {}
-    }
-    return false;
-  }
-
   async function downloadWithFeedback(video, btn) {
     if (btn) btn.disabled = true;
-    if (platform === 'facebook') {
-      const okAnchor = await downloadViaAnchor(video);
-      if (btn) {
-        btn.innerHTML = okAnchor ? CHECK_SVG : ERR_SVG;
-        setTimeout(() => { btn.innerHTML = ARROW_SVG; btn.disabled = false; }, 1500);
-      }
-      toast(okAnchor ? '已开始下载' : '下载失败：直链抓取失败，请刷新页面后重试');
-      return okAnchor;
-    }
     const res = await safeSend({ type: 'DOWNLOAD_ONE', video }).catch(() => null);
     if (btn) {
       btn.innerHTML = res?.ok ? CHECK_SVG : ERR_SVG;
@@ -316,8 +272,6 @@
     const href = link.getAttribute('href') || '';
     const id = extractIdFromHref(href);
     if (id && capturedMap.has(id)) return true;
-    if (platform === 'facebook') return true;
-    if (platform === 'x') return false; // handled via <article> video scan
     if (platform === 'instagram' && /\/reel\//.test(href)) return true;
     if (!['xiaohongshu', 'instagram', 'linkedin'].includes(platform)) return true;
     const card = link.closest(
@@ -335,9 +289,7 @@
 
   const CARD_LINK_SELECTORS = {
     xiaohongshu: 'a[href*="/explore/"], a[href*="/discovery/item/"]',
-    x: 'a[href*="/status/"]',
     instagram: 'a[href*="/reel/"], a[href*="/p/"]',
-    facebook: 'a[href*="/watch"], a[href*="/reel/"], a[href*="/videos/"]',
     linkedin: 'a[href*="/posts/"], a[href*="/feed/update/"]'
   };
 
@@ -376,16 +328,11 @@
   let domCollectTimer = null;
   function collectDomPlaceholders() {
     const isXhsProfile = platform === 'xiaohongshu' && location.pathname.startsWith('/user/profile/');
-    const isFb = platform === 'facebook';
-    if (!isXhsProfile && !isFb) return;
-    const author = (isFb
-      ? (document.title || '').replace(/\s*[|·-]\s*Facebook.*$/i, '').trim()
-      : document.querySelector('.user-name, [class*="userName"], h1')?.textContent?.trim()) ||
-      (isFb ? 'facebook_author' : 'xiaohongshu_author');
+    if (!isXhsProfile) return;
+    const author = document.querySelector('.user-name, [class*="userName"], h1')?.textContent?.trim() ||
+      'xiaohongshu_author';
     const found = [];
-    const selector = isFb
-      ? 'a[href*="/reel/"], a[href*="/videos/"]'
-      : 'a[href*="/explore/"], a[href*="/discovery/item/"]';
+    const selector = 'a[href*="/explore/"], a[href*="/discovery/item/"]';
     document.querySelectorAll(selector).forEach((link) => {
       const href = link.getAttribute('href') || '';
       const id = extractIdFromHref(href);
@@ -397,9 +344,7 @@
       const video = {
         id, platform, author, desc: title.slice(0, 200),
         cover: img?.src || '', createTime: null, duration: null,
-        pageUrl: isFb
-          ? `https://www.facebook.com/reel/${id}`
-          : `https://www.xiaohongshu.com/explore/${id}`,
+        pageUrl: `https://www.xiaohongshu.com/explore/${id}`,
         detailUrl: new URL(href, location.origin).href,
         url: '', urls: [], needsResolve: true
       };
@@ -425,7 +370,7 @@
       'a[href*="/video/"], a[href*="modal_id="]';
     for (const link of document.querySelectorAll(linkSelector)) {
       const awemeId = extractIdFromHref(link.getAttribute('href'));
-      if (!awemeId && platform !== 'facebook' && platform !== 'linkedin') continue;
+      if (!awemeId && platform !== 'linkedin') continue;
       if (!looksLikeVideoCard(link)) continue;
       // Xiaohongshu profile cards: the link may be a small title link while
       // the cover lives in the card container. Attach to the card and
@@ -448,7 +393,7 @@
       if (rect.width < 150 || rect.height < 120) continue;
       const wrapper = v.parentElement;
       if (!wrapper || wrapper.closest('#yx-floating')) continue;
-      // On feed pages (X/IG/FB/LinkedIn) the post container holds the
+      // On feed pages (Instagram/LinkedIn) the post container holds the
       // permalink; use it so the button resolves the right video.
       const post = v.closest(
         'article, [role="article"], [data-urn], [class*="feed-shared-update"]'
