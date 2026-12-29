@@ -19,7 +19,7 @@ const ALLOWED_MEDIA_SUFFIXES = [
   'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'muscdn.com',
   'byteoversea.com', 'ibytedtos.com', 'tiktok.com',
   'xhscdn.com', 'xhscdn.net', 'xiaohongshu.com',
-  'cdninstagram.com', 'instagram.com',
+  'cdninstagram.com', 'fbcdn.net', // instagram covers sometimes serve from fbcdn 'instagram.com',
   'licdn.com', 'linkedin.com'
 ];
 const PLATFORM_LABEL = {
