@@ -234,7 +234,12 @@
       'section, article, [class*="note-item"], [class*="noteItem"], [class*="feed-shared"]'
     ) || link;
     if (card.querySelector('video')) return true;
-    if (card.querySelector('[class*="play-icon"], [class*="playIcon"], [class*="video-icon"], [aria-label*="Video"], [aria-label*="视频"]')) return true;
+    // Xiaohongshu author profile grid: cards often carry no play icon or
+    // duration text in the DOM, so the heuristics below miss real videos.
+    // On a profile page the user is there to batch-download; show the
+    // button and let image notes fail gracefully on click.
+    if (platform === 'xiaohongshu' && location.pathname.startsWith('/user/profile/')) return true;
+    if (card.querySelector('[class*="play-icon"], [class*="playIcon"], [class*="video-icon"], [class*="play"], [aria-label*="Video"], [aria-label*="视频"]')) return true;
     return /\b\d{1,2}:\d{2}\b/.test(card.textContent || '');
   }
 
