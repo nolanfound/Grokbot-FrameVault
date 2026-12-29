@@ -27,30 +27,6 @@
     setTimeout(() => emitVideos(scanSSRData()), 1600);
   }
 
-  // LinkedIn list payloads rarely carry stream URLs; scan the React
-  // fiber of each visible <video> periodically so the side panel
-  // fills with every video on the page, not just the playing one.
-  if (platform === 'linkedin') {
-    setInterval(() => {
-      const found = [];
-      document.querySelectorAll('video').forEach((el) => {
-        try {
-          const v = resolveFromReactFiberByElement(el, null);
-          if (v) {
-            if (!v.cover) {
-              const box = el.closest('[data-urn], article, li, div');
-              const img = el.parentElement?.querySelector('img') ||
-                box?.querySelector('img[src*="licdn"]');
-              v.cover = el.poster || img?.src || img?.dataset?.src || '';
-            }
-            found.push(v);
-          }
-        } catch (_) {}
-      });
-      if (found.length) emitVideos(found);
-    }, 4000);
-  }
-
   function notifyRouteChange() {
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
@@ -600,12 +576,7 @@
         textOf(obj.title) || textOf(obj.text),
       cover: normalizeUrl(
         obj.thumbnail?.url || obj.poster || obj.image?.url ||
-        obj.thumbnails?.[0]?.url ||
-        obj.playerParams?.poster || obj.playerParams?.thumbnail ||
-        obj.playerParams?.playlist?.[0]?.poster ||
-        obj.playerParams?.playlist?.[0]?.image ||
-        obj.playerParams?.playlist?.[0]?.thumbnail?.url ||
-        obj.playlist?.[0]?.poster || ''
+        obj.thumbnails?.[0]?.url || ''
       ),
       createTime: toEpochSeconds(obj.createdAt ?? obj.publishedAt ?? obj.created_time),
       duration: Number.isFinite(durationMs) && durationMs > 0
