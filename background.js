@@ -87,7 +87,7 @@ function sanitizeVideo(raw, expectedPlatform) {
       if (urls.length >= 12) break;
     }
   }
-  if (urls.length === 0) return null;
+  if (urls.length === 0 && !raw.needsResolve) return null;
   const createTime = Number(raw.createTime);
   const duration = Number(raw.duration);
   return {
@@ -98,8 +98,19 @@ function sanitizeVideo(raw, expectedPlatform) {
     cover: isAllowedMediaUrl(raw.cover) ? raw.cover : '',
     createTime: Number.isFinite(createTime) && createTime > 0 ? Math.floor(createTime) : null,
     duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
-    url: urls[0],
+    url: urls[0] || '',
     urls,
+    needsResolve: urls.length === 0,
+    detailUrl: (() => {
+      // Session-only: may carry xsec_token needed for the detail fetch.
+      // Never written to download history.
+      if (typeof raw.detailUrl !== 'string') return '';
+      try {
+        const u = new URL(raw.detailUrl);
+        const hosts = PLATFORM_HOSTS[platform] || [];
+        return u.protocol === 'https:' && hosts.some((h) => hostMatches(u.hostname, h)) ? u.href : '';
+      } catch (_) { return ''; }
+    })(),
     pageUrl: cleanPageUrl(raw.pageUrl, platform)
   };
 }
@@ -396,7 +407,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const map = tabVideos.get(tabId);
       for (const raw of msg.videos || []) {
         const v = sanitizeVideo(raw, senderPlatform);
-        if (v) map.set(v.id, v);
+        if (!v) continue;
+        const prev = map.get(v.id);
+        if (prev?.url && v.needsResolve) continue;
+        map.set(v.id, v);
       }
       while (map.size > MAX_VIDEOS_PER_TAB) map.delete(map.keys().next().value);
       persistSession();
