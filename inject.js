@@ -468,6 +468,16 @@
   const detailCache = new Map();
   let detailQueue = Promise.resolve();
   let lastDetailFetchAt = 0;
+  // Anti-risk pacing: detail fetches look like a person opening videos,
+  // not a crawler. Burst fetches get random 1.5-4s gaps, at most 30
+  // fetches per rolling 10 minutes, and any risk signal (403/429/captcha)
+  // stops all detail fetching for a cooldown instead of retrying.
+  const DETAIL_BURST_CAP = 30;
+  const DETAIL_WINDOW_MS = 10 * 60 * 1000;
+  let detailFetchTimes = [];
+  let detailCooldownUntil = 0;
+  let detailConsecutiveFailures = 0;
+  let detailLastError = null;
 
   function parseJsonLoose(text) {
     if (!text) return null;
@@ -535,27 +545,70 @@
     if (!url || !awemeId) return Promise.resolve(null);
     if (detailCache.has(awemeId)) return detailCache.get(awemeId);
     const task = detailQueue.then(async () => {
-      const wait = Math.max(0, 700 - (Date.now() - lastDetailFetchAt));
-      if (wait) await new Promise((r) => setTimeout(r, wait));
+      detailLastError = null;
+      const now = Date.now();
+      if (now < detailCooldownUntil) {
+        detailLastError = 'cooldown';
+        return null;
+      }
+      detailFetchTimes = detailFetchTimes.filter((ts) => now - ts < DETAIL_WINDOW_MS);
+      if (detailFetchTimes.length >= DETAIL_BURST_CAP) {
+        detailLastError = 'cap';
+        return null;
+      }
+      // First fetch after a quiet period is immediate (single card click);
+      // rapid follow-ups wait a human-like random gap.
+      const sinceLast = now - lastDetailFetchAt;
+      if (lastDetailFetchAt && sinceLast < 10000) {
+        const gap = 1500 + Math.random() * 2500;
+        const wait = Math.max(0, gap - sinceLast);
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+      }
       lastDetailFetchAt = Date.now();
+      detailFetchTimes.push(lastDetailFetchAt);
       try {
         const res = await origFetch(url, {
           credentials: 'include',
           headers: { accept: 'text/html' }
         });
-        if (!res.ok) return null;
+        if (res.status === 403 || res.status === 429) {
+          detailCooldownUntil = Date.now() + 30 * 60 * 1000;
+          detailLastError = 'risk';
+          return null;
+        }
+        if (!res.ok) {
+          detailConsecutiveFailures++;
+          if (detailConsecutiveFailures >= 3) {
+            detailCooldownUntil = Date.now() + 10 * 60 * 1000;
+            detailLastError = 'cooldown';
+          }
+          return null;
+        }
         const html = await res.text();
         if (!html || html.length > 6 * 1024 * 1024) return null;
+        if (/captcha|verifycenter|安全验证|人机验证/.test(html.slice(0, 200000))) {
+          detailCooldownUntil = Date.now() + 30 * 60 * 1000;
+          detailLastError = 'risk';
+          return null;
+        }
         const video = parseDetailHtml(html, awemeId);
         if (video) {
+          detailConsecutiveFailures = 0;
           try {
             const u = new URL(url);
             video.pageUrl = `${u.origin}${u.pathname}`;
           } catch (_) {}
           emitVideos([video]);
+        } else {
+          detailConsecutiveFailures++;
+          if (detailConsecutiveFailures >= 3) {
+            detailCooldownUntil = Date.now() + 10 * 60 * 1000;
+            detailLastError = 'cooldown';
+          }
         }
         return video;
       } catch (_) {
+        detailConsecutiveFailures++;
         return null;
       }
     });
@@ -586,7 +639,8 @@
     post('YX_RESOLVED', {
       awemeId: awemeId || null,
       resolveId: resolveId || null,
-      video: video || null
+      video: video || null,
+      error: video ? null : detailLastError
     });
   });
 
