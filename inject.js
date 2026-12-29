@@ -27,6 +27,22 @@
     setTimeout(() => emitVideos(scanSSRData()), 1600);
   }
 
+  // LinkedIn list payloads rarely carry stream URLs; scan the React
+  // fiber of each visible <video> periodically so the side panel
+  // fills with every video on the page, not just the playing one.
+  if (platform === 'linkedin') {
+    setInterval(() => {
+      const found = [];
+      document.querySelectorAll('video').forEach((el) => {
+        try {
+          const v = resolveFromReactFiberByElement(el, null);
+          if (v) found.push(v);
+        } catch (_) {}
+      });
+      if (found.length) emitVideos(found);
+    }, 4000);
+  }
+
   function notifyRouteChange() {
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
