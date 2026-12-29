@@ -377,7 +377,7 @@
   function toXVideoObj(obj) {
     const legacy = obj.legacy && typeof obj.legacy === 'object' ? obj.legacy : obj;
     const mediaList =
-      legacy.extended_entities?.media || legacy.entities?.media ||
+      legacy.extended_entities?.media || legacy.entities?.media || obj.media_entities2 || legacy.media_entities2 ||
       (obj.video_info ? [obj] : null);
     if (!Array.isArray(mediaList)) return null;
     const media = mediaList.find((m) => m?.video_info?.variants?.length);
@@ -1073,6 +1073,42 @@
   // Instagram shortcode -> media pk (base64 over its alphabet), then the
   // media info endpoint returns video_versions directly. One request on
   // explicit user click, riding the page's logged-in session.
+
+  async function resolveXBySyndication(id) {
+    if (!id || !/^\d+$/.test(String(id))) return null;
+    try {
+      const token = ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0\.|\.)/g, '');
+      const res = await origFetch(
+        `https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en&token=${token}`,
+        { credentials: 'omit', headers: { accept: 'application/json' } }
+      );
+      if (!res.ok) return null;
+      const data = await res.json();
+      const media = (data?.mediaDetails || []).find((m) => m?.video_info?.variants?.length);
+      if (!media) return null;
+      const variants = media.video_info.variants
+        .filter((v) => v?.content_type === 'video/mp4' && typeof v.url === 'string')
+        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+      if (!variants.length) return null;
+      const video = {
+        id: String(id),
+        platform,
+        author: data.user?.name || data.user?.screen_name || 'x_author',
+        desc: textOf(data.text),
+        cover: normalizeUrl(media.media_url_https || ''),
+        createTime: data.created_at ? Math.floor(Date.parse(data.created_at) / 1000) || null : null,
+        duration: null,
+        pageUrl: `https://x.com/i/status/${id}`,
+        url: variants[0].url,
+        urls: variants.map((v) => v.url).slice(0, 12)
+      };
+      emitVideos([video]);
+      return video;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function resolveInstagramByCode(code) {
     if (!code || !/^[A-Za-z0-9_-]+$/.test(code)) return null;
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -1127,6 +1163,9 @@
     }
     if (!video && effectiveId && platform === 'instagram') {
       video = await resolveInstagramByCode(effectiveId);
+    }
+    if (!video && effectiveId && platform === 'x') {
+      video = await resolveXBySyndication(effectiveId);
     }
     if (!video && effectiveId) {
       if (isRiskyPlatform && !allowDetail) detailLastError = 'disabled';
