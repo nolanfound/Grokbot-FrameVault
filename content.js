@@ -107,7 +107,8 @@
   });
 
   function resolveVideoOnDemand(targetEl, awemeId = null, detailUrl = null) {
-    if (awemeId && capturedMap.has(awemeId)) return Promise.resolve(capturedMap.get(awemeId));
+    const cached = awemeId ? capturedMap.get(awemeId) : null;
+    if (cached?.url) return Promise.resolve(cached);
     const resolveId = `r_${resolveSeq++}`;
     if (targetEl) targetEl.setAttribute('data-yx-resolve-id', resolveId);
     return new Promise((resolve) => {
@@ -439,7 +440,7 @@
       return true;
     }
     if (msg?.type === 'RESOLVE_VIDEO') {
-      resolveVideoOnDemand(null, msg.id || null, msg.detailUrl || null)
+      resolveVideoOnDemand(null, msg.id || null, msg.detailUrl || capturedMap.get(msg.id)?.detailUrl || null)
         .then((video) => sendResponse({ video: video || null, error: resolveVideoOnDemand.lastError || null }))
         .catch(() => sendResponse({ video: null }));
       return true;
