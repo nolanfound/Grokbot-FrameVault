@@ -2,15 +2,15 @@
 
 ## Store title (≤75 characters)
 
-YingXia - Douyin / TikTok / Xiaohongshu Video Saver
+YingXia - Douyin / TikTok / Xiaohongshu / X / Instagram / Facebook / LinkedIn Video Saver
 
 ## Short description (≤132 characters)
 
-Save videos you have the right to save from Douyin, TikTok and Xiaohongshu on the web. Local only, no account, no tracking.
+Save videos you have the right to save from Douyin, TikTok, Xiaohongshu, X, Instagram, Facebook, LinkedIn, X, Instagram, Facebook and LinkedIn on the web. Local only, no account, no tracking.
 
 ## Detailed description
 
-YingXia is a free, open-source browser extension that helps you save videos you own or have permission to save from the web versions of Douyin, TikTok and Xiaohongshu. It runs entirely inside your browser: no account, no backend server, no tracking, and no built-in API keys.
+YingXia is a free, open-source browser extension that helps you save videos you own or have permission to save from the web versions of Douyin, TikTok, Xiaohongshu, X, Instagram, Facebook, LinkedIn, X, Instagram, Facebook and LinkedIn. It runs entirely inside your browser: no account, no backend server, no tracking, and no built-in API keys.
 
 ### Features
 
@@ -36,7 +36,7 @@ YingXia reads data the page itself has already loaded (the page's own API respon
 - Only save content you own or have permission to save, and follow each platform's terms of service and copyright law. Rights to downloaded content belong to the original creators and platforms.
 - YingXia does not bypass paywalls, login restrictions or DRM, and does not support YouTube. If content requires sign-in, you must sign in on the site yourself first; YingXia will not fetch content you are not entitled to access.
 - Whether a video can be saved, and the quality of the saved file, depend on what the page provides at the time. YingXia makes no additional guarantee.
-- YingXia is an independent tool. It is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu or their parent companies. Platform names are used only to describe compatibility.
+- YingXia is an independent tool. It is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu, X, Instagram, Facebook, LinkedIn or their parent companies. Platform names are used only to describe compatibility.
 
 ## Category suggestion
 
