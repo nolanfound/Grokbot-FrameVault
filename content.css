@@ -78,3 +78,7 @@
 }
 
 #yx-toast.show { opacity: 1; }
+
+html.yx-hide-card-btn .yx-card-dl-btn {
+  display: none !important;
+}
