@@ -722,7 +722,11 @@
   // not a crawler. Burst fetches get random 1.5-4s gaps, at most 30
   // fetches per rolling 10 minutes, and any risk signal (403/429/captcha)
   // stops all detail fetching for a cooldown instead of retrying.
-  const DETAIL_BURST_CAP = 30;
+  // X/Instagram/Facebook/LinkedIn accounts are high-value and their
+  // risk systems are stricter: much slower pacing, lower caps, longer
+  // cooldowns, and detail auto-resolve is opt-in (off by default).
+  const isRiskyPlatform = ['x', 'instagram', 'facebook', 'linkedin'].includes(platform);
+  const DETAIL_BURST_CAP = isRiskyPlatform ? 10 : 30;
   const DETAIL_WINDOW_MS = 10 * 60 * 1000;
   let detailFetchTimes = [];
   let detailCooldownUntil = 0;
@@ -851,7 +855,7 @@
       // rapid follow-ups wait a human-like random gap.
       const sinceLast = now - lastDetailFetchAt;
       if (lastDetailFetchAt && sinceLast < 10000) {
-        const gap = 1500 + Math.random() * 2500;
+        const gap = isRiskyPlatform ? 4000 + Math.random() * 6000 : 1500 + Math.random() * 2500;
         const wait = Math.max(0, gap - sinceLast);
         if (wait) await new Promise((r) => setTimeout(r, wait));
       }
@@ -863,14 +867,14 @@
           headers: { accept: 'text/html' }
         });
         if (res.status === 403 || res.status === 429) {
-          detailCooldownUntil = Date.now() + 30 * 60 * 1000;
+          detailCooldownUntil = Date.now() + (isRiskyPlatform ? 2 * 60 : 30) * 60 * 1000;
           detailLastError = 'risk';
           return null;
         }
         if (!res.ok) {
           detailConsecutiveFailures++;
           if (detailConsecutiveFailures >= 3) {
-            detailCooldownUntil = Date.now() + 10 * 60 * 1000;
+            detailCooldownUntil = Date.now() + (isRiskyPlatform ? 30 : 10) * 60 * 1000;
             detailLastError = 'cooldown';
           }
           return null;
@@ -878,7 +882,7 @@
         const html = await res.text();
         if (!html || html.length > 6 * 1024 * 1024) return null;
         if (/captcha|verifycenter|安全验证|人机验证/.test(html.slice(0, 200000))) {
-          detailCooldownUntil = Date.now() + 30 * 60 * 1000;
+          detailCooldownUntil = Date.now() + (isRiskyPlatform ? 2 * 60 : 30) * 60 * 1000;
           detailLastError = 'risk';
           return null;
         }
@@ -893,7 +897,7 @@
         } else {
           detailConsecutiveFailures++;
           if (detailConsecutiveFailures >= 3) {
-            detailCooldownUntil = Date.now() + 10 * 60 * 1000;
+            detailCooldownUntil = Date.now() + (isRiskyPlatform ? 30 : 10) * 60 * 1000;
             detailLastError = 'cooldown';
           }
         }
@@ -911,7 +915,7 @@
 
   window.addEventListener('message', async (event) => {
     if (event.source !== window || event.origin !== origin || event.data?.type !== 'YX_RESOLVE') return;
-    const { awemeId, resolveId, detailUrl } = event.data;
+    const { awemeId, resolveId, detailUrl, allowDetail } = event.data;
     let video = null;
     if (resolveId) {
       const el = document.querySelector(`[data-yx-resolve-id="${resolveId}"]`);
@@ -926,7 +930,10 @@
           : hits.find((v) => location.pathname.includes(v.id)) || (hits.length === 1 ? hits[0] : null);
       }
     }
-    if (!video && awemeId) video = await resolveFromDetailPage(awemeId, detailUrl);
+    if (!video && awemeId) {
+      if (isRiskyPlatform && !allowDetail) detailLastError = 'disabled';
+      else video = await resolveFromDetailPage(awemeId, detailUrl);
+    }
     post('YX_RESOLVED', {
       awemeId: awemeId || null,
       resolveId: resolveId || null,
