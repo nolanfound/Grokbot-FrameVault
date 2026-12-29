@@ -360,6 +360,8 @@
 
   function decorateVideoCards() {
     if (!showCardButton) return;
+    // Xiaohongshu: no card buttons by design; download from the side panel.
+    if (platform === 'xiaohongshu') return;
     const linkSelector = CARD_LINK_SELECTORS[platform] ||
       'a[href*="/video/"], a[href*="modal_id="]';
     for (const link of document.querySelectorAll(linkSelector)) {
@@ -450,6 +452,12 @@
   panelBtn.title = '打开影匣侧边栏批量下载';
   panelBtn.textContent = '批量列表 (0)';
   container.append(singleBtn, panelBtn);
+  if (platform === 'xiaohongshu') {
+    const hint = document.createElement('div');
+    hint.id = 'yx-xhs-hint';
+    hint.textContent = '小红书请在侧边栏下载';
+    container.prepend(hint);
+  }
 
   function updateBadgeCount() {
     panelBtn.textContent = `批量列表 (${capturedMap.size})`;
