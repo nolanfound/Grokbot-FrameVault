@@ -4,16 +4,14 @@
 
   const host = location.hostname;
   const platform =
-    host === 'x.com' || host.endsWith('.x.com') || host.endsWith('twitter.com') ? 'x'
-    : host.endsWith('instagram.com') ? 'instagram'
-    : host.endsWith('facebook.com') ? 'facebook'
+    host.endsWith('instagram.com') ? 'instagram'
     : host.endsWith('linkedin.com') ? 'linkedin'
     : host.endsWith('xiaohongshu.com') ? 'xiaohongshu'
     : host.includes('tiktok.com') ? 'tiktok'
     : 'douyin';
   const isTikTok = platform === 'tiktok';
   const isXhs = platform === 'xiaohongshu';
-  const isNewPlatform = ['x', 'instagram', 'facebook', 'linkedin'].includes(platform);
+  const isNewPlatform = ['instagram', 'linkedin'].includes(platform);
   const origin = location.origin;
   let lastPath = location.pathname;
   let lastUrl = location.href;
@@ -61,14 +59,8 @@
 
   function shouldCaptureRequest(reqUrl) {
     if (!reqUrl) return false;
-    if (platform === 'x') {
-      return reqUrl.includes('/i/api/') || reqUrl.includes('graphql');
-    }
     if (platform === 'instagram') {
       return reqUrl.includes('/api/v1/') || reqUrl.includes('graphql');
-    }
-    if (platform === 'facebook') {
-      return reqUrl.includes('/api/graphql') || reqUrl.includes('graphql');
     }
     if (platform === 'linkedin') {
       return reqUrl.includes('/voyager/api/') || reqUrl.includes('graphql');
@@ -357,7 +349,7 @@
   }
 
 
-  // ---------- X / Instagram / Facebook / LinkedIn ----------
+  // ---------- Instagram / LinkedIn ----------
   // Best-effort generic scanning of data the page already loaded for the
   // signed-in user. No login/paywall/DRM bypass; DASH-only streams
   // (split audio/video manifests) are skipped, only progressive MP4s.
@@ -372,44 +364,6 @@
     if (typeof v === 'string') return v.trim();
     if (v && typeof v.text === 'string') return v.text.trim();
     return '';
-  }
-
-  function toXVideoObj(obj) {
-    const legacy = obj.legacy && typeof obj.legacy === 'object' ? obj.legacy : obj;
-    const mediaList =
-      legacy.extended_entities?.media || legacy.entities?.media || obj.media_entities2 || legacy.media_entities2 ||
-      (obj.video_info ? [obj] : null);
-    if (!Array.isArray(mediaList)) return null;
-    const media = mediaList.find((m) => m?.video_info?.variants?.length);
-    if (!media) return null;
-    const variants = media.video_info.variants
-      .filter((v) => v?.content_type === 'video/mp4' && typeof v.url === 'string')
-      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    const urls = dedupeUrls(variants.map((v) => v.url));
-    if (urls.length === 0) return null;
-    const id = obj.rest_id || legacy.id_str || obj.id_str || media.id_str;
-    if (!id) return null;
-    const userLegacy =
-      obj.core?.user_results?.result?.legacy ||
-      obj.user_results?.result?.legacy || obj.user || legacy.user || {};
-    const screenName = userLegacy.screen_name || userLegacy.screenName || '';
-    const durationMs = Number(media.video_info.duration_millis);
-    return {
-      id: String(id),
-      platform,
-      author: userLegacy.name || screenName || 'x_author',
-      desc: textOf(legacy.full_text || legacy.text),
-      cover: normalizeUrl(media.media_url_https || media.media_url || ''),
-      createTime: legacy.created_at
-        ? Math.floor(Date.parse(legacy.created_at) / 1000) || null
-        : null,
-      duration: Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs / 1000) : null,
-      pageUrl: screenName
-        ? `https://x.com/${screenName}/status/${id}`
-        : `https://x.com/i/status/${id}`,
-      url: urls[0],
-      urls: urls.slice(0, 12)
-    };
   }
 
   function toInstagramVideoObj(obj) {
@@ -437,69 +391,6 @@
       createTime: toEpochSeconds(media.taken_at ?? media.taken_at_timestamp),
       duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
       pageUrl: code ? `https://www.instagram.com/reel/${code}/` : pageUrl(),
-      url: urls[0],
-      urls: urls.slice(0, 12)
-    };
-  }
-
-  function toFacebookVideoObj(obj) {
-    // Newer delivery payload: progressive_urls with quality metadata.
-    const delivery =
-      obj.videoDeliveryResponseFragment?.videoDeliveryResponseResult ||
-      obj.videoDeliveryResponseResult ||
-      obj;
-    const progressive = Array.isArray(delivery.progressive_urls)
-      ? [...delivery.progressive_urls]
-          .sort((a, b) => {
-            const rank = (q) => (/hd/i.test(q || '') ? 2 : /sd/i.test(q || '') ? 1 : 0);
-            return rank(b?.metadata?.quality) - rank(a?.metadata?.quality);
-          })
-          .map((p) => p?.progressive_url)
-      : [];
-    const rawUrls = [
-      ...progressive,
-      obj.playable_url_quality_hd,
-      obj.browser_native_hd_url,
-      obj.hd_src_no_ratelimit,
-      obj.hd_src,
-      obj.playable_url,
-      obj.browser_native_sd_url,
-      obj.sd_src_no_ratelimit,
-      obj.sd_src,
-      obj.videoDeliveryLegacyFields?.playable_url_quality_hd,
-      obj.videoDeliveryLegacyFields?.browser_native_hd_url,
-      obj.videoDeliveryLegacyFields?.playable_url,
-      obj.videoDeliveryLegacyFields?.browser_native_sd_url
-    ];
-    // Only directly-playable progressive MP4s. DASH manifests
-    // (dash_manifest / video_dash_manifest) split audio and video and
-    // are deliberately ignored.
-    const urls = dedupeUrls(rawUrls).filter((u) => {
-      try { return new URL(u).hostname.endsWith('fbcdn.net'); } catch (_) { return false; }
-    });
-    if (urls.length === 0) return null;
-    let id = obj.id || obj.video_id || obj.legacy_story_id || obj.story_id;
-    if (!id || !/^[A-Za-z0-9_-]+$/.test(String(id))) {
-      try { id = hashId(new URL(urls[0]).pathname); } catch (_) { return null; }
-    }
-    const durationMs = Number(obj.playable_duration_in_ms ?? obj.length_in_second * 1000);
-    const permalink = obj.permalink_url || obj.url || '';
-    return {
-      id: String(id),
-      platform,
-      author:
-        obj.owner?.name || obj.actors?.[0]?.name || obj.author?.name ||
-        obj.page?.name || 'facebook_author',
-      desc: textOf(obj.message) || textOf(obj.title) || textOf(obj.name),
-      cover: normalizeUrl(
-        obj.image?.uri || obj.thumbnail?.uri || obj.preview_image?.uri ||
-        obj.image_versions2?.candidates?.[0]?.url || ''
-      ),
-      createTime: toEpochSeconds(obj.creation_time ?? obj.created_time ?? obj.publish_time),
-      duration: Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs / 1000) : null,
-      pageUrl: typeof permalink === 'string' && permalink.includes('facebook.com')
-        ? permalink.split('?')[0]
-        : pageUrl(),
       url: urls[0],
       urls: urls.slice(0, 12)
     };
@@ -592,9 +483,7 @@
 
   function toNewPlatformVideoObj(obj) {
     if (!obj || typeof obj !== 'object') return null;
-    if (platform === 'x') return toXVideoObj(obj);
     if (platform === 'instagram') return toInstagramVideoObj(obj);
-    if (platform === 'facebook') return toFacebookVideoObj(obj);
     if (platform === 'linkedin') return toLinkedInVideoObj(obj);
     return null;
   }
@@ -653,13 +542,9 @@
       if (obj.noteCard || obj.note_card) consider(obj);
       if (isXhs && obj.type === 'video' && (obj.noteId || obj.note_id || obj.id)) consider(obj);
       if (isNewPlatform && (
-        obj.video_info || obj.video_versions || obj.playable_url ||
-        obj.browser_native_hd_url || obj.browser_native_sd_url ||
-        obj.hd_src || obj.sd_src || obj.progressive_urls ||
-        obj.videoDeliveryResponseFragment ||
+        obj.video_versions ||
         obj.progressiveStreams || obj.streamingLocations || obj.playerParams ||
-        obj.videoPlayMetadata || obj.legacy?.extended_entities ||
-        obj.extended_entities || obj.media?.video_versions
+        obj.videoPlayMetadata || obj.media?.video_versions
       )) consider(obj);
       if (Array.isArray(obj)) {
         for (let i = 0; i < obj.length && i < 300; i++) walk(obj[i], depth + 1);
@@ -765,13 +650,13 @@
       const attrs = node.attributes ? Array.from(node.attributes) : [];
       for (const attr of attrs) {
         const v = attr.value || '';
-        const m = v.match(/(?:modal_id=|\/video\/|\/explore\/|\/status\/|\/reel\/)([0-9a-f]{6,32})/i);
+        const m = v.match(/(?:modal_id=|\/video\/|\/explore\/|\/reel\/)([0-9a-f]{6,32})/i);
         if (m) return m[1];
         if (/^(data-(aweme|video|note|item)-?id)$/i.test(attr.name) && /^[0-9a-f]{6,32}$/i.test(v)) return v;
       }
-      const link = node.querySelector?.('a[href*="modal_id="], a[href*="/video/"], a[href*="/explore/"], a[href*="/status/"], a[href*="/reel/"]');
+      const link = node.querySelector?.('a[href*="modal_id="], a[href*="/video/"], a[href*="/explore/"], a[href*="/reel/"]');
       if (link) {
-        const m = (link.getAttribute('href') || '').match(/(?:modal_id=|\/video\/|\/explore\/|\/status\/|\/reel\/)([0-9a-f]{6,32})/i);
+        const m = (link.getAttribute('href') || '').match(/(?:modal_id=|\/video\/|\/explore\/|\/reel\/)([0-9a-f]{6,32})/i);
         if (m) return m[1];
       }
     }
@@ -781,9 +666,7 @@
   function resolveFromReactFiber(targetId) {
     const selectors = isXhs
       ? [`a[href*="/explore/${targetId}"]`, `a[href*="/discovery/item/${targetId}"]`]
-      : platform === 'x' ? [`a[href*="/status/${targetId}"]`]
       : platform === 'instagram' ? [`a[href*="/reel/${targetId}"]`, `a[href*="/p/${targetId}"]`]
-      : platform === 'facebook' ? [`a[href*="/videos/${targetId}"]`, `a[href*="/reel/${targetId}"]`, `a[href*="v=${targetId}"]`]
       : platform === 'linkedin' ? [`a[href*="${targetId}"]`]
       : [`a[href*="/video/${targetId}"]`, `a[href*="modal_id=${targetId}"]`];
     for (const sel of selectors) {
@@ -806,13 +689,13 @@
   // not a crawler. Burst fetches get random 1.5-4s gaps, at most 30
   // fetches per rolling 10 minutes, and any risk signal (403/429/captcha)
   // stops all detail fetching for a cooldown instead of retrying.
-  // X/Instagram/Facebook/LinkedIn accounts are high-value and their
+  // Instagram/LinkedIn accounts are high-value and their
   // risk systems are stricter: much slower pacing, lower caps, longer
   // cooldowns, and detail auto-resolve is opt-in (off by default).
-  const isRiskyPlatform = ['x', 'instagram', 'facebook', 'linkedin'].includes(platform);
+  const isRiskyPlatform = ['instagram', 'linkedin'].includes(platform);
   // Per-platform detail-fetch pacing. Xiaohongshu is relaxed at the user's
   // request (2026-12-29: account risk there is acceptable); Douyin/TikTok
-  // stay cautious; X/IG/FB/LinkedIn stay strictest and opt-in.
+  // stay cautious; Instagram/LinkedIn stay strictest and opt-in.
   const DETAIL_PACING = isRiskyPlatform
     ? { cap: 10, gapMin: 4000, gapSpan: 6000, riskCooldownMin: 120, failCooldownMin: 30 }
     : isXhs
@@ -942,9 +825,7 @@
       // Last resort on a detail page the user explicitly clicked: the
       // first progressive MP4 on the platform CDN in the SSR HTML.
       const cdn = {
-        x: 'video\\.twimg\\.com',
-        instagram: '(?:cdninstagram\\.com|fbcdn\\.net)',
-        facebook: 'fbcdn\\.net',
+        instagram: 'cdninstagram\\.com',
         linkedin: 'licdn\\.com'
       }[platform];
       const unescaped = html.replace(/\\\//g, '/').replace(/\\u0026/g, '&');
@@ -973,9 +854,7 @@
     }
     if (!awemeId) return null;
     if (isXhs) return `${origin}/explore/${awemeId}`;
-    if (platform === 'x') return `${origin}/i/status/${awemeId}`;
     if (platform === 'instagram') return `${origin}/reel/${awemeId}/`;
-    if (platform === 'facebook') return `${origin}/watch/?v=${awemeId}`;
     if (platform === 'linkedin') {
       return /^\d{10,}$/.test(String(awemeId))
         ? `${origin}/feed/update/urn:li:activity:${awemeId}/`
@@ -1074,41 +953,6 @@
   // media info endpoint returns video_versions directly. One request on
   // explicit user click, riding the page's logged-in session.
 
-  async function resolveXBySyndication(id) {
-    if (!id || !/^\d+$/.test(String(id))) return null;
-    try {
-      const token = ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0\.|\.)/g, '');
-      const res = await origFetch(
-        `https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en&token=${token}`,
-        { credentials: 'omit', headers: { accept: 'application/json' } }
-      );
-      if (!res.ok) return null;
-      const data = await res.json();
-      const media = (data?.mediaDetails || []).find((m) => m?.video_info?.variants?.length);
-      if (!media) return null;
-      const variants = media.video_info.variants
-        .filter((v) => v?.content_type === 'video/mp4' && typeof v.url === 'string')
-        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-      if (!variants.length) return null;
-      const video = {
-        id: String(id),
-        platform,
-        author: data.user?.name || data.user?.screen_name || 'x_author',
-        desc: textOf(data.text),
-        cover: normalizeUrl(media.media_url_https || ''),
-        createTime: data.created_at ? Math.floor(Date.parse(data.created_at) / 1000) || null : null,
-        duration: null,
-        pageUrl: `https://x.com/i/status/${id}`,
-        url: variants[0].url,
-        urls: variants.map((v) => v.url).slice(0, 12)
-      };
-      emitVideos([video]);
-      return video;
-    } catch (_) {
-      return null;
-    }
-  }
-
   async function resolveInstagramByCode(code) {
     if (!code || !/^[A-Za-z0-9_-]+$/.test(code)) return null;
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -1164,9 +1008,6 @@
     if (!video && effectiveId && platform === 'instagram') {
       video = await resolveInstagramByCode(effectiveId);
     }
-    if (!video && effectiveId && platform === 'x') {
-      video = await resolveXBySyndication(effectiveId);
-    }
     if (!video && effectiveId) {
       if (isRiskyPlatform && !allowDetail) detailLastError = 'disabled';
       else video = await resolveFromDetailPage(effectiveId, detailUrl);
@@ -1192,7 +1033,7 @@
       emitVideos(extractFromPayload(JSON.parse(cleaned)));
       return;
     } catch (_) {}
-    // Facebook GraphQL streams several JSON objects, one per line.
+    // Some endpoints stream several JSON objects, one per line.
     for (const line of cleaned.split('\n').slice(0, 60)) {
       const trimmed = line.trim();
       if (!trimmed.startsWith('{')) continue;
