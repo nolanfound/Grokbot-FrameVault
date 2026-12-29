@@ -611,6 +611,28 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     v?.url === 'https://sns-video-bd.xhscdn.com/stream/origin123.mp4');
 }
 
+
+// ---- TikTok highest bitrate wins over default playAddr ----
+{
+  const payload = { itemList: [{
+    id: '7300000000000000001', desc: 'quality test',
+    author: { uniqueId: 'tester' },
+    video: {
+      duration: 30,
+      playAddr: 'https://v16.tiktokcdn-us.com/default540.mp4',
+      bitrateInfo: [
+        { Bitrate: 500000, PlayAddr: { UrlList: ['https://v16.tiktokcdn-us.com/low.mp4'] } },
+        { Bitrate: 3000000, PlayAddr: { UrlList: ['https://v16.tiktokcdn-us.com/high1080.mp4'] } }
+      ]
+    }
+  }] };
+  const { sandbox, messages } = loadInject({ hostname: 'www.tiktok.com', pathname: '/explore', fetchPayload: payload });
+  await sandbox.fetch('https://www.tiktok.com/api/explore/item_list/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('tiktok: highest bitrate selected first', v?.url === 'https://v16.tiktokcdn-us.com/high1080.mp4');
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
