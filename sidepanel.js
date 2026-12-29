@@ -28,6 +28,7 @@ const downloadDirInput = document.getElementById('download-dir');
 const saveAsCheckbox = document.getElementById('save-as');
 const coverWithVideoCheckbox = document.getElementById('cover-with-video');
 const captionWithVideoCheckbox = document.getElementById('caption-with-video');
+const detailResolveRiskyCheckbox = document.getElementById('detail-resolve-risky');
 const saveStatusEl = document.getElementById('save-status');
 
 function setStatus(text, kind = '') {
@@ -36,11 +37,12 @@ function setStatus(text, kind = '') {
 }
 
 async function loadSettings() {
-  const data = await chrome.storage.local.get(['downloadDir', 'saveAs', 'coverWithVideo', 'captionWithVideo']).catch(() => ({}));
+  const data = await chrome.storage.local.get(['downloadDir', 'saveAs', 'coverWithVideo', 'captionWithVideo', 'detailResolveRisky']).catch(() => ({}));
   downloadDirInput.value = data.downloadDir || '';
   saveAsCheckbox.checked = Boolean(data.saveAs);
   coverWithVideoCheckbox.checked = Boolean(data.coverWithVideo);
   captionWithVideoCheckbox.checked = Boolean(data.captionWithVideo);
+  if (detailResolveRiskyCheckbox) detailResolveRiskyCheckbox.checked = Boolean(data.detailResolveRisky);
 }
 
 document.getElementById('settings-toggle').addEventListener('click', () => {
@@ -52,7 +54,8 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
     downloadDir: downloadDirInput.value.trim(),
     saveAs: saveAsCheckbox.checked,
     coverWithVideo: coverWithVideoCheckbox.checked,
-    captionWithVideo: captionWithVideoCheckbox.checked
+    captionWithVideo: captionWithVideoCheckbox.checked,
+    detailResolveRisky: Boolean(detailResolveRiskyCheckbox?.checked)
   });
   saveStatusEl.textContent = '已保存 ✓';
   setTimeout(() => { saveStatusEl.textContent = ''; }, 1500);
