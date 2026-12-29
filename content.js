@@ -256,7 +256,26 @@
     return null;
   }
 
+  let showCardButton = true;
+  function applyCardButtonSetting() {
+    document.documentElement.classList.toggle('yx-hide-card-btn', !showCardButton);
+  }
+  try {
+    chrome.storage.local.get(['showCardButton']).then((data) => {
+      showCardButton = data?.showCardButton !== false;
+      applyCardButtonSetting();
+      if (showCardButton) scheduleDecorate();
+    }).catch(() => {});
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !changes.showCardButton) return;
+      showCardButton = changes.showCardButton.newValue !== false;
+      applyCardButtonSetting();
+      if (showCardButton) scheduleDecorate();
+    });
+  } catch (_) {}
+
   function decorateVideoCards() {
+    if (!showCardButton) return;
     const linkSelector = CARD_LINK_SELECTORS[platform] ||
       'a[href*="/video/"], a[href*="modal_id="]';
     for (const link of document.querySelectorAll(linkSelector)) {
