@@ -37,7 +37,12 @@
         try {
           const v = resolveFromReactFiberByElement(el, null);
           if (v) {
-            if (!v.cover && el.poster) v.cover = el.poster;
+            if (!v.cover) {
+              const box = el.closest('[data-urn], article, li, div');
+              const img = el.parentElement?.querySelector('img') ||
+                box?.querySelector('img[src*="licdn"]');
+              v.cover = el.poster || img?.src || img?.dataset?.src || '';
+            }
             found.push(v);
           }
         } catch (_) {}
