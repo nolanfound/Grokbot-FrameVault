@@ -353,29 +353,6 @@
         {
           "header": "Referer",
           "operation": "set",
-          "value": "https://www.facebook.com/"
-        }
-      ]
-    },
-    "condition": {
-      "urlFilter": "fbcdn.net",
-      "resourceTypes": [
-        "xmlhttprequest",
-        "media",
-        "image",
-        "other"
-      ]
-    }
-  },
-  {
-    "id": 17,
-    "priority": 1,
-    "action": {
-      "type": "modifyHeaders",
-      "requestHeaders": [
-        {
-          "header": "Referer",
-          "operation": "set",
           "value": "https://www.instagram.com/"
         }
       ]
@@ -391,30 +368,7 @@
     }
   },
   {
-    "id": 18,
-    "priority": 1,
-    "action": {
-      "type": "modifyHeaders",
-      "requestHeaders": [
-        {
-          "header": "Referer",
-          "operation": "set",
-          "value": "https://x.com/"
-        }
-      ]
-    },
-    "condition": {
-      "urlFilter": "twimg.com",
-      "resourceTypes": [
-        "xmlhttprequest",
-        "media",
-        "image",
-        "other"
-      ]
-    }
-  },
-  {
-    "id": 19,
+    "id": 17,
     "priority": 1,
     "action": {
       "type": "modifyHeaders",
