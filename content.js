@@ -107,7 +107,12 @@
         if (!video && error) resolveVideoOnDemand.lastError = error;
         resolve(video);
       });
-      window.postMessage({ type: 'YX_RESOLVE', awemeId, resolveId, detailUrl }, location.origin);
+      chrome.storage.local.get(['detailResolveRisky']).catch(() => ({})).then((data) => {
+        window.postMessage(
+          { type: 'YX_RESOLVE', awemeId, resolveId, detailUrl, allowDetail: Boolean(data?.detailResolveRisky) },
+          location.origin
+        );
+      });
     });
   }
 
@@ -190,7 +195,8 @@
         const err = resolveVideoOnDemand.lastError;
         resolveVideoOnDemand.lastError = null;
         toast(
-          err === 'risk' ? '平台触发了风控，已暂停自动获取，请稍后再试或点开播放下载'
+          err === 'disabled' ? '该平台自动补直链默认关闭（防封号），可在侧边栏设置里开启，或点开播放后下载'
+          : err === 'risk' ? '平台触发了风控，已暂停自动获取，请稍后再试或点开播放下载'
           : err === 'cap' ? '短时间获取太多，已暂停自动获取，过几分钟再试'
           : err === 'cooldown' ? '自动获取冷却中，请稍后再试或点开播放下载'
           : '没拿到该视频链接，请点开播放后再试'
