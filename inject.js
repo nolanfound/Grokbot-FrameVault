@@ -678,18 +678,43 @@
 
   function resolveFromReactFiberByElement(el, targetId = null) {
     if (!el) return null;
-    const fiberKey = Object.keys(el).find(
-      (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')
-    );
-    if (!fiberKey) return null;
-    let fiber = el[fiberKey];
-    for (let i = 0; i < 18 && fiber; i++) {
-      const props = fiber.memoizedProps;
-      if (props && typeof props === 'object') {
-        const hits = scanObject(props, targetId, 6);
-        if (hits.length > 0) return hits[0];
+    // Walk up ancestors: the <video> wrapper itself often carries no
+    // props; the feed item container a few levels up does.
+    let node = el;
+    for (let level = 0; level < 8 && node; level++, node = node.parentElement) {
+      const fiberKey = Object.keys(node).find(
+        (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')
+      );
+      if (!fiberKey) continue;
+      let fiber = node[fiberKey];
+      for (let i = 0; i < 24 && fiber; i++) {
+        const props = fiber.memoizedProps;
+        if (props && typeof props === 'object') {
+          const hits = scanObject(props, targetId, 7, 20000);
+          if (hits.length > 0) return hits[0];
+        }
+        fiber = fiber.return;
       }
-      fiber = fiber.return;
+    }
+    return null;
+  }
+
+  // Find a video id near an element: data attributes or links in ancestors.
+  function findIdNearElement(el) {
+    let node = el;
+    for (let level = 0; level < 8 && node; level++, node = node.parentElement) {
+      const attrs = node.attributes ? Array.from(node.attributes) : [];
+      for (const attr of attrs) {
+        const v = attr.value || '';
+        const m = v.match(/(?:modal_id=|\/video\/|\/explore\/|\/status\/|\/reel\/)([0-9a-f]{6,32})/i);
+        if (m) return m[1];
+        if (/^(data-(aweme|video|note|item)-?id)$/i.test(attr.name) && /^[0-9a-f]{6,32}$/i.test(v)) return v;
+      }
+      const link = node.querySelector?.('a[href*="modal_id="], a[href*="/video/"], a[href*="/explore/"], a[href*="/status/"], a[href*="/reel/"]');
+      if (link) {
+        const m = (link.getAttribute('href') || '').match(/(?:modal_id=|\/video\/|\/explore\/|\/status\/|\/reel\/)([0-9a-f]{6,32})/i);
+        if (m) return m[1];
+      }
     }
     return null;
   }
@@ -977,9 +1002,18 @@
           : hits.find((v) => location.pathname.includes(v.id)) || (hits.length === 1 ? hits[0] : null);
       }
     }
-    if (!video && awemeId) {
+    let effectiveId = awemeId;
+    if (!video && !effectiveId && resolveId) {
+      const el = document.querySelector(`[data-yx-resolve-id="${resolveId}"]`);
+      effectiveId = findIdNearElement(el);
+      if (effectiveId) {
+        const hits = scanSSRData(effectiveId);
+        if (hits.length > 0) video = hits[0];
+      }
+    }
+    if (!video && effectiveId) {
       if (isRiskyPlatform && !allowDetail) detailLastError = 'disabled';
-      else video = await resolveFromDetailPage(awemeId, detailUrl);
+      else video = await resolveFromDetailPage(effectiveId, detailUrl);
     }
     post('YX_RESOLVED', {
       awemeId: awemeId || null,
