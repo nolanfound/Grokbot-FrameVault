@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>抖音视频下载</title>
+  <title>影匣 - 视频下载助手</title>
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
 <body>
   <header class="header">
     <div class="title-row">
-      <h1>抖音视频下载</h1>
+      <h1>影匣 · 视频下载</h1>
       <div class="title-right">
         <span id="total-count" class="badge">0 个视频</span>
-        <button id="settings-toggle" class="icon-btn" title="下载设置">⚙️</button>
+        <button id="settings-toggle" class="icon-btn" title="下载设置" aria-label="下载设置">⚙️</button>
       </div>
     </div>
 
@@ -22,27 +22,43 @@
         id="download-dir"
         class="setting-input"
         type="text"
-        placeholder="例如：抖音视频 或 抖音/{author}"
+        placeholder="例如：影匣/{platform}/{author}"
       />
-      <div class="setting-hint">支持 <code>{author}</code> 自动按博主建文件夹，留空则存在默认下载目录。</div>
+      <div class="setting-hint">支持 <code>{platform}</code> 按平台、<code>{author}</code> 按作者建文件夹，留空则存在默认下载目录。</div>
       <label class="setting-check">
         <input id="save-as" type="checkbox" />
         <span>每次下载弹出“另存为”选择任意位置</span>
       </label>
+      <label class="setting-check">
+        <input id="cover-with-video" type="checkbox" />
+        <span>下载视频时同时下载封面图</span>
+      </label>
+      <label class="setting-check">
+        <input id="caption-with-video" type="checkbox" />
+        <span>下载视频时同时保存文案（同名 .txt，含标题、作者、原链接）</span>
+      </label>
       <div class="settings-actions">
         <button id="save-settings-btn" class="btn primary">保存设置</button>
+        <button id="clear-history-btn" class="btn secondary" type="button">清除已下载记录</button>
         <span id="save-status" class="save-status"></span>
       </div>
     </div>
 
+    <div class="tabs-row">
+      <button id="tab-list" class="tab active" type="button">视频列表</button>
+      <button id="tab-history" class="tab" type="button">下载历史</button>
+    </div>
+    <input id="search-input" class="search-input" type="search" placeholder="搜索作者或标题…" />
     <div class="actions-row">
       <button id="refresh-btn" class="btn secondary">刷新列表</button>
       <button id="scroll-btn" class="btn secondary">下滑加载更多</button>
+      <button id="clear-btn" class="btn secondary">清空</button>
     </div>
     <div class="actions-row">
       <button id="select-all-btn" class="btn secondary">全选 / 取消</button>
       <button id="batch-btn" class="btn primary">批量下载 (0)</button>
     </div>
+    <div id="status-line" class="status-line" role="status"></div>
   </header>
 
   <section id="preview-box" class="preview-box hidden">
@@ -53,9 +69,13 @@
     <video id="preview-video" controls playsinline></video>
   </section>
 
+  <main id="history-list" class="list hidden"></main>
+
   <main id="video-list" class="list">
-    <div class="empty">暂无捕获的视频，请在抖音页面浏览或播放视频。</div>
+    <div class="empty">暂无捕获的视频。请打开抖音、TikTok 或小红书网页版，浏览或播放视频后这里会出现列表。</div>
   </main>
+
+  <p class="footer-note">影匣只在本地运行，不上传数据。请仅保存你自己拥有权利或已获授权的内容。本工具与抖音、TikTok、小红书及其母公司无关联。</p>
 
   <script src="sidepanel.js"></script>
 </body>
