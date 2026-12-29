@@ -570,6 +570,29 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     v?.url === 'https://sns-video.xhscdn.com/big.mp4');
 }
 
+
+// ---- Xiaohongshu profile list placeholder (no stream in list payload) ----
+{
+  const noteId = '65f0a1b2c3d4e5f60718293c';
+  const payload = { data: { notes: [{
+    id: noteId, xsec_token: 'TOK123',
+    note_card: {
+      note_id: noteId, type: 'video', display_title: '主页列表视频',
+      user: { nickname: '作者庚' },
+      cover: { url_default: 'https://sns-img.xhscdn.com/profile.jpg' }
+    }
+  }] } };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.xiaohongshu.com', pathname: '/user/profile/abc', fetchPayload: payload
+  });
+  await sandbox.fetch('https://edith.xiaohongshu.com/api/sns/web/v1/user_posted?user_id=abc');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('xiaohongshu: profile placeholder captured with detail token',
+    v?.needsResolve === true && v?.url === '' &&
+    v?.detailUrl.includes('xsec_token=TOK123') && !v?.pageUrl.includes('xsec_token'));
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
