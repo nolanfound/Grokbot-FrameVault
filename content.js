@@ -85,7 +85,7 @@
     }
   });
 
-  function resolveVideoOnDemand(targetEl, awemeId = null) {
+  function resolveVideoOnDemand(targetEl, awemeId = null, detailUrl = null) {
     if (awemeId && capturedMap.has(awemeId)) return Promise.resolve(capturedMap.get(awemeId));
     const resolveId = `r_${resolveSeq++}`;
     if (targetEl) targetEl.setAttribute('data-yx-resolve-id', resolveId);
@@ -94,13 +94,13 @@
         pendingResolvers.delete(resolveId);
         if (targetEl) targetEl.removeAttribute('data-yx-resolve-id');
         resolve(null);
-      }, 1800);
+      }, 15000);
       pendingResolvers.set(resolveId, (video) => {
         clearTimeout(timer);
         if (targetEl) targetEl.removeAttribute('data-yx-resolve-id');
         resolve(video);
       });
-      window.postMessage({ type: 'YX_RESOLVE', awemeId, resolveId }, location.origin);
+      window.postMessage({ type: 'YX_RESOLVE', awemeId, resolveId, detailUrl }, location.origin);
     });
   }
 
@@ -136,7 +136,7 @@
     return Boolean(res?.ok);
   }
 
-  function attachButton(containerEl, awemeId = null) {
+  function attachButton(containerEl, awemeId = null, detailUrl = null) {
     if (!containerEl || containerEl.querySelector(':scope > .yx-card-dl-btn')) return;
     if (window.getComputedStyle(containerEl).position === 'static') {
       containerEl.style.position = 'relative';
@@ -153,7 +153,8 @@
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      let video = await resolveVideoOnDemand(containerEl, awemeId);
+      toast('正在获取视频链接…');
+      let video = await resolveVideoOnDemand(containerEl, awemeId, detailUrl);
       if (!video) {
         const videoEl = containerEl.querySelector('video');
         const src = videoEl?.currentSrc || videoEl?.src;
@@ -171,7 +172,7 @@
       if (!video) {
         btn.innerHTML = ERR_SVG;
         setTimeout(() => { btn.innerHTML = ARROW_SVG; }, 1500);
-        toast('暂未捕获到该视频，请先点开播放再试');
+        toast('没拿到该视频链接，请点开播放后再试');
         return;
       }
       await downloadWithFeedback(video, btn);
@@ -199,7 +200,7 @@
       const rect = link.getBoundingClientRect();
       if (rect.width < 90 || rect.height < 90) continue;
       if (!looksLikeVideoCard(link)) continue;
-      attachButton(link, awemeId);
+      attachButton(link, awemeId, link.href);
     }
 
     for (const v of document.querySelectorAll('video')) {
