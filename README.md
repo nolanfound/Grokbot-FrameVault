@@ -1,7 +1,7 @@
 # 影匣 YingXia
 
-抖音 / TikTok / 小红书网页版视频下载助手。免费、开源、纯本地运行。
-A video saver for the web versions of Douyin, TikTok and Xiaohongshu. Free, open source, fully local.
+抖音 / TikTok / 小红书 / X / Instagram / Facebook / LinkedIn网页版视频下载助手。免费、开源、纯本地运行。
+A video saver for the web versions of Douyin, TikTok, Xiaohongshu, X, Instagram, Facebook, LinkedIn, X, Instagram, Facebook and LinkedIn. Free, open source, fully local.
 
 [English](#english) · [中文](#中文)
 
@@ -35,7 +35,7 @@ https://chromewebstore.google.com/ （上架后更新链接 / link to be added a
 
 ### 使用
 
-1. 打开抖音、TikTok 或小红书网页版，如网站要求则先登录自己的账号。
+1. 打开抖音、TikTok、小红书、X、Instagram、Facebook 或 LinkedIn网页版，如网站要求则先登录自己的账号。
 2. 浏览或播放视频，点卡片上的下载按钮保存单个视频，或用页面上的按钮保存当前播放的视频。
 3. 点工具栏的影匣图标打开侧边栏，勾选视频后批量下载；在侧边栏设置里可改下载子目录和另存为开关。
 
@@ -56,7 +56,7 @@ https://chromewebstore.google.com/ （上架后更新链接 / link to be added a
 
 ### 免责声明
 
-影匣是独立开发的工具，与抖音、TikTok、小红书及其母公司无关联，也未获其背书。平台名称仅用于说明兼容性。下载内容的权利归原作者与平台所有；使用者应自行确保其使用方式合法合规。视频能否保存及保存文件的清晰度取决于页面当时提供的数据，本项目不做额外保证。
+影匣是独立开发的工具，与抖音、TikTok、小红书、X、Instagram、Facebook、LinkedIn及其母公司无关联，也未获其背书。平台名称仅用于说明兼容性。下载内容的权利归原作者与平台所有；使用者应自行确保其使用方式合法合规。视频能否保存及保存文件的清晰度取决于页面当时提供的数据，本项目不做额外保证。
 
 ---
 
@@ -109,4 +109,4 @@ YingXia does not bypass paywalls, login restrictions or DRM, and does not suppor
 
 ### Disclaimer
 
-YingXia is an independent tool and is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu or their parent companies. Platform names are used only to describe compatibility. Rights to downloaded content belong to the original creators and platforms; users are responsible for ensuring their use is lawful. Whether a video can be saved, and the quality of the saved file, depend on what the page provides at the time; no additional guarantee is made.
+YingXia is an independent tool and is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu, X, Instagram, Facebook, LinkedIn or their parent companies. Platform names are used only to describe compatibility. Rights to downloaded content belong to the original creators and platforms; users are responsible for ensuring their use is lawful. Whether a video can be saved, and the quality of the saved file, depend on what the page provides at the time; no additional guarantee is made.
