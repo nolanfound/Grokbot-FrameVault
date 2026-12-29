@@ -533,6 +533,22 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     first.error === 'risk' && second.error === 'cooldown' && counter.count === 1);
 }
 
+
+// ---- Risky platforms: detail auto-resolve is opt-in ----
+{
+  const counter = { count: 0 };
+  const { sandbox, messages, handlers } = loadInject({
+    hostname: 'x.com', pathname: '/home',
+    detailHtml: '<html></html>', fetchCounter: counter
+  });
+  const src = vm.runInContext('window', sandbox);
+  await handlers.message({ source: src, origin: 'https://x.com',
+    data: { type: 'YX_RESOLVE', awemeId: '1800000000000000001', resolveId: 'r_x_off' } });
+  const off = messages.filter((m) => m.type === 'YX_RESOLVED').at(-1);
+  ok('anti-risk: x detail resolve off by default, no fetch',
+    off.error === 'disabled' && counter.count === 0);
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
