@@ -459,9 +459,115 @@
     return null;
   }
 
-  window.addEventListener('message', (event) => {
+
+  // ---------- Detail-page auto-resolve ----------
+  // List/feed pages often carry only cover+title; the stream URL appears
+  // only on the detail page. When a card download has no URL yet, fetch
+  // the detail page HTML with the user's own session and parse its SSR
+  // state, so the user does not have to open/play the video first.
+  const detailCache = new Map();
+  let detailQueue = Promise.resolve();
+  let lastDetailFetchAt = 0;
+
+  function parseJsonLoose(text) {
+    if (!text) return null;
+    const cleaned = text
+      .replace(/&quot;/g, '"')
+      .replace(/&#34;/g, '"')
+      .replace(/:undefined(?=[,}])/g, ':null')
+      .replace(/\[undefined\]/g, '[null]');
+    try { return JSON.parse(cleaned); } catch (_) { return null; }
+  }
+
+  function extractScriptJson(html, id) {
+    const re = new RegExp(`<script[^>]*id=["']${id}["'][^>]*>([\\s\\S]*?)</script>`);
+    const m = html.match(re);
+    if (!m) return null;
+    let text = m[1].trim();
+    if (id === 'RENDER_DATA') {
+      try { text = decodeURIComponent(text); } catch (_) {}
+    }
+    return parseJsonLoose(text);
+  }
+
+  function extractInitialState(html) {
+    const marker = html.indexOf('__INITIAL_STATE__');
+    if (marker < 0) return null;
+    const start = html.indexOf('{', marker);
+    const end = html.indexOf('</script>', marker);
+    if (start < 0 || end < 0 || end <= start) return null;
+    let text = html.slice(start, end).trim();
+    if (text.endsWith(';')) text = text.slice(0, -1);
+    return parseJsonLoose(text);
+  }
+
+  function parseDetailHtml(html, targetId) {
+    if (!html || typeof html !== 'string') return null;
+    const candidates = [];
+    for (const id of ['RENDER_DATA', '__UNIVERSAL_DATA_FOR_REHYDRATION__', 'SIGI_STATE']) {
+      const data = extractScriptJson(html, id);
+      if (data) candidates.push(data);
+    }
+    const initial = extractInitialState(html);
+    if (initial) candidates.push(initial);
+    for (const data of candidates) {
+      const hits = scanObject(data, targetId, 10);
+      if (hits.length > 0) return hits[0];
+    }
+    return null;
+  }
+
+  function detailUrlFor(awemeId, detailUrl) {
+    if (detailUrl) {
+      try {
+        const u = new URL(detailUrl, origin);
+        if (u.origin === origin) return u.href;
+      } catch (_) {}
+    }
+    if (!awemeId) return null;
+    if (isXhs) return `${origin}/explore/${awemeId}`;
+    if (isTikTok) return `${origin}/video/${awemeId}`;
+    return `${origin}/video/${awemeId}`;
+  }
+
+  function resolveFromDetailPage(awemeId, detailUrl) {
+    const url = detailUrlFor(awemeId, detailUrl);
+    if (!url || !awemeId) return Promise.resolve(null);
+    if (detailCache.has(awemeId)) return detailCache.get(awemeId);
+    const task = detailQueue.then(async () => {
+      const wait = Math.max(0, 700 - (Date.now() - lastDetailFetchAt));
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      lastDetailFetchAt = Date.now();
+      try {
+        const res = await origFetch(url, {
+          credentials: 'include',
+          headers: { accept: 'text/html' }
+        });
+        if (!res.ok) return null;
+        const html = await res.text();
+        if (!html || html.length > 6 * 1024 * 1024) return null;
+        const video = parseDetailHtml(html, awemeId);
+        if (video) {
+          try {
+            const u = new URL(url);
+            video.pageUrl = `${u.origin}${u.pathname}`;
+          } catch (_) {}
+          emitVideos([video]);
+        }
+        return video;
+      } catch (_) {
+        return null;
+      }
+    });
+    detailQueue = task.catch(() => {});
+    detailCache.set(awemeId, task);
+    task.then((v) => { if (!v) detailCache.delete(awemeId); });
+    return task;
+  }
+
+  window.addEventListener('message', async (event) => {
     if (event.source !== window || event.origin !== origin || event.data?.type !== 'YX_RESOLVE') return;
-    const { awemeId, resolveId } = event.data;
+    const { awemeId, resolveId, detailUrl } = event.data;
     let video = null;
     if (resolveId) {
       const el = document.querySelector(`[data-yx-resolve-id="${resolveId}"]`);
@@ -476,6 +582,7 @@
           : hits.find((v) => location.pathname.includes(v.id)) || (hits.length === 1 ? hits[0] : null);
       }
     }
+    if (!video && awemeId) video = await resolveFromDetailPage(awemeId, detailUrl);
     post('YX_RESOLVED', {
       awemeId: awemeId || null,
       resolveId: resolveId || null,
