@@ -35,7 +35,8 @@
   top: 8px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 999;
+  z-index: 2147483647;
+  pointer-events: auto !important;
   width: 28px;
   height: 28px;
   padding: 0;
