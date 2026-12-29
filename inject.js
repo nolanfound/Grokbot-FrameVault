@@ -765,7 +765,15 @@
   // risk systems are stricter: much slower pacing, lower caps, longer
   // cooldowns, and detail auto-resolve is opt-in (off by default).
   const isRiskyPlatform = ['x', 'instagram', 'facebook', 'linkedin'].includes(platform);
-  const DETAIL_BURST_CAP = isRiskyPlatform ? 10 : 30;
+  // Per-platform detail-fetch pacing. Xiaohongshu is relaxed at the user's
+  // request (2026-12-29: account risk there is acceptable); Douyin/TikTok
+  // stay cautious; X/IG/FB/LinkedIn stay strictest and opt-in.
+  const DETAIL_PACING = isRiskyPlatform
+    ? { cap: 10, gapMin: 4000, gapSpan: 6000, riskCooldownMin: 120, failCooldownMin: 30 }
+    : isXhs
+      ? { cap: 100, gapMin: 500, gapSpan: 1000, riskCooldownMin: 10, failCooldownMin: 3 }
+      : { cap: 30, gapMin: 1500, gapSpan: 2500, riskCooldownMin: 30, failCooldownMin: 10 };
+  const DETAIL_BURST_CAP = DETAIL_PACING.cap;
   const DETAIL_WINDOW_MS = 10 * 60 * 1000;
   let detailFetchTimes = [];
   let detailCooldownUntil = 0;
@@ -934,7 +942,7 @@
       // rapid follow-ups wait a human-like random gap.
       const sinceLast = now - lastDetailFetchAt;
       if (lastDetailFetchAt && sinceLast < 10000) {
-        const gap = isRiskyPlatform ? 4000 + Math.random() * 6000 : 1500 + Math.random() * 2500;
+        const gap = DETAIL_PACING.gapMin + Math.random() * DETAIL_PACING.gapSpan;
         const wait = Math.max(0, gap - sinceLast);
         if (wait) await new Promise((r) => setTimeout(r, wait));
       }
@@ -946,7 +954,7 @@
           headers: { accept: 'text/html', 'accept-language': 'zh-CN,zh;q=0.9' }
         });
         if (res.status === 403 || res.status === 429) {
-          detailCooldownUntil = Date.now() + (isRiskyPlatform ? 2 * 60 : 30) * 60 * 1000;
+          detailCooldownUntil = Date.now() + DETAIL_PACING.riskCooldownMin * 60 * 1000;
           detailLastError = 'risk';
           return null;
         }
@@ -954,7 +962,7 @@
         if (!res.ok) {
           detailConsecutiveFailures++;
           if (detailConsecutiveFailures >= 3) {
-            detailCooldownUntil = Date.now() + (isRiskyPlatform ? 30 : 10) * 60 * 1000;
+            detailCooldownUntil = Date.now() + DETAIL_PACING.failCooldownMin * 60 * 1000;
             detailLastError = 'cooldown';
           }
           return null;
@@ -968,7 +976,7 @@
           ` final=${(res.url || '').slice(0, 60)}`;
         if (!html || html.length > 6 * 1024 * 1024) return null;
         if (/captcha|verifycenter|安全验证|人机验证/.test(html.slice(0, 200000))) {
-          detailCooldownUntil = Date.now() + (isRiskyPlatform ? 2 * 60 : 30) * 60 * 1000;
+          detailCooldownUntil = Date.now() + DETAIL_PACING.riskCooldownMin * 60 * 1000;
           detailLastError = 'risk';
           return null;
         }
@@ -983,7 +991,7 @@
         } else {
           detailConsecutiveFailures++;
           if (detailConsecutiveFailures >= 3) {
-            detailCooldownUntil = Date.now() + (isRiskyPlatform ? 30 : 10) * 60 * 1000;
+            detailCooldownUntil = Date.now() + DETAIL_PACING.failCooldownMin * 60 * 1000;
             detailLastError = 'cooldown';
           }
         }
