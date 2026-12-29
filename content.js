@@ -1,11 +1,17 @@
 (() => {
   const host = location.hostname;
-  const platform = host.endsWith('xiaohongshu.com')
-    ? 'xiaohongshu'
-    : host.includes('tiktok.com')
-      ? 'tiktok'
-      : 'douyin';
-  const platformName = { douyin: '抖音', tiktok: 'TikTok', xiaohongshu: '小红书' }[platform];
+  const platform =
+    host === 'x.com' || host.endsWith('.x.com') || host.endsWith('twitter.com') ? 'x'
+    : host.endsWith('instagram.com') ? 'instagram'
+    : host.endsWith('facebook.com') ? 'facebook'
+    : host.endsWith('linkedin.com') ? 'linkedin'
+    : host.endsWith('xiaohongshu.com') ? 'xiaohongshu'
+    : host.includes('tiktok.com') ? 'tiktok'
+    : 'douyin';
+  const platformName = {
+    douyin: '抖音', tiktok: 'TikTok', xiaohongshu: '小红书',
+    x: 'X', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn'
+  }[platform];
 
   const capturedMap = new Map();
   const pendingResolvers = new Map();
@@ -18,7 +24,7 @@
   function getFallbackAuthor() {
     const title = document.title || '';
     const cleaned = title
-      .replace(/\s*[-–—]\s*(抖音|TikTok|小红书).*$/i, '')
+      .replace(/\s*[-–—]\s*(抖音|TikTok|小红书|X|Instagram|Facebook|LinkedIn).*$/i, '')
       .replace(/的(抖音|小红书)$/, '')
       .trim();
     return cleaned || `${platform}_author`;
@@ -109,7 +115,15 @@
     if (!href) return null;
     const patterns = platform === 'xiaohongshu'
       ? [/\/(?:explore|discovery\/item)\/([0-9a-f]{16,32})/i]
-      : [/\/video\/(\d+)/, /[?&]modal_id=(\d+)/];
+      : platform === 'x'
+        ? [/\/status\/(\d+)/]
+        : platform === 'instagram'
+          ? [/\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/]
+          : platform === 'facebook'
+            ? [/\/videos\/(\d+)/, /\/reel\/(\d+)/, /[?&]v=(\d+)/]
+            : platform === 'linkedin'
+              ? [/activity[:-](\d{10,})/, /\/posts\/[^/?#]*-(\d{10,})-/]
+              : [/\/video\/(\d+)/, /[?&]modal_id=(\d+)/];
     for (const re of patterns) {
       const m = href.match(re);
       if (m) return m[1];
@@ -189,22 +203,45 @@
   }
 
   function looksLikeVideoCard(link) {
-    if (platform !== 'xiaohongshu') return true;
-    const id = extractIdFromHref(link.getAttribute('href'));
+    const href = link.getAttribute('href') || '';
+    const id = extractIdFromHref(href);
     if (id && capturedMap.has(id)) return true;
-    const card = link.closest('section, [class*="note-item"], [class*="noteItem"]') || link;
+    if (platform === 'facebook') return true;
+    if (platform === 'x') return false; // handled via <article> video scan
+    if (platform === 'instagram' && /\/reel\//.test(href)) return true;
+    if (!['xiaohongshu', 'instagram', 'linkedin'].includes(platform)) return true;
+    const card = link.closest(
+      'section, article, [class*="note-item"], [class*="noteItem"], [class*="feed-shared"]'
+    ) || link;
     if (card.querySelector('video')) return true;
-    if (card.querySelector('[class*="play-icon"], [class*="playIcon"], [class*="video-icon"]')) return true;
+    if (card.querySelector('[class*="play-icon"], [class*="playIcon"], [class*="video-icon"], [aria-label*="Video"], [aria-label*="视频"]')) return true;
     return /\b\d{1,2}:\d{2}\b/.test(card.textContent || '');
   }
 
+  const CARD_LINK_SELECTORS = {
+    xiaohongshu: 'a[href*="/explore/"], a[href*="/discovery/item/"]',
+    x: 'a[href*="/status/"]',
+    instagram: 'a[href*="/reel/"], a[href*="/p/"]',
+    facebook: 'a[href*="/watch"], a[href*="/reel/"], a[href*="/videos/"]',
+    linkedin: 'a[href*="/posts/"], a[href*="/feed/update/"]'
+  };
+
+  function findCardLink(containerEl) {
+    const selector = CARD_LINK_SELECTORS[platform];
+    if (!selector || !containerEl?.querySelectorAll) return null;
+    for (const link of containerEl.querySelectorAll(selector)) {
+      const id = extractIdFromHref(link.getAttribute('href'));
+      if (id) return { id, href: link.href };
+    }
+    return null;
+  }
+
   function decorateVideoCards() {
-    const linkSelector = platform === 'xiaohongshu'
-      ? 'a[href*="/explore/"], a[href*="/discovery/item/"]'
-      : 'a[href*="/video/"], a[href*="modal_id="]';
+    const linkSelector = CARD_LINK_SELECTORS[platform] ||
+      'a[href*="/video/"], a[href*="modal_id="]';
     for (const link of document.querySelectorAll(linkSelector)) {
       const awemeId = extractIdFromHref(link.getAttribute('href'));
-      if (!awemeId) continue;
+      if (!awemeId && platform !== 'facebook' && platform !== 'linkedin') continue;
       const rect = link.getBoundingClientRect();
       if (rect.width < 90 || rect.height < 90) continue;
       if (!looksLikeVideoCard(link)) continue;
@@ -215,9 +252,18 @@
       const rect = v.getBoundingClientRect();
       if (rect.width < 150 || rect.height < 120) continue;
       const wrapper = v.parentElement;
-      if (wrapper && !wrapper.closest('#yx-floating')) {
-        attachButton(wrapper, currentPageId());
-      }
+      if (!wrapper || wrapper.closest('#yx-floating')) continue;
+      // On feed pages (X/IG/FB/LinkedIn) the post container holds the
+      // permalink; use it so the button resolves the right video.
+      const post = v.closest(
+        'article, [role="article"], [data-urn], [class*="feed-shared-update"]'
+      );
+      const cardLink = post ? findCardLink(post) : null;
+      attachButton(
+        wrapper,
+        cardLink?.id || currentPageId(),
+        cardLink?.href || null
+      );
     }
   }
 
