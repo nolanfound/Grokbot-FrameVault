@@ -1049,6 +1049,36 @@
     return task;
   }
 
+
+  // Instagram shortcode -> media pk (base64 over its alphabet), then the
+  // media info endpoint returns video_versions directly. One request on
+  // explicit user click, riding the page's logged-in session.
+  async function resolveInstagramByCode(code) {
+    if (!code || !/^[A-Za-z0-9_-]+$/.test(code)) return null;
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let pk = 0n;
+    for (const ch of code) {
+      const idx = alphabet.indexOf(ch);
+      if (idx < 0) return null;
+      pk = pk * 64n + BigInt(idx);
+    }
+    try {
+      const res = await origFetch(`${origin}/api/v1/media/${pk.toString()}/info/`, {
+        credentials: 'include',
+        headers: { 'x-ig-app-id': '936619743392459', accept: 'application/json' }
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const item = data?.items?.[0];
+      if (!item) return null;
+      const video = toInstagramVideoObj(item);
+      if (video) emitVideos([video]);
+      return video;
+    } catch (_) {
+      return null;
+    }
+  }
+
   window.addEventListener('message', async (event) => {
     if (event.source !== window || event.origin !== origin || event.data?.type !== 'YX_RESOLVE') return;
     const { awemeId, resolveId, detailUrl, allowDetail } = event.data;
@@ -1074,6 +1104,9 @@
         const hits = scanSSRData(effectiveId);
         if (hits.length > 0) video = hits[0];
       }
+    }
+    if (!video && effectiveId && platform === 'instagram') {
+      video = await resolveInstagramByCode(effectiveId);
     }
     if (!video && effectiveId) {
       if (isRiskyPlatform && !allowDetail) detailLastError = 'disabled';
