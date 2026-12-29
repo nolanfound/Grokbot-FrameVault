@@ -5,12 +5,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
       ]
     },
     "condition": {
       "urlFilter": "douyinvod.com",
-      "resourceTypes": ["xmlhttprequest", "media", "other"]
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -19,12 +28,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
       ]
     },
     "condition": {
       "urlFilter": "douyincdn.com",
-      "resourceTypes": ["xmlhttprequest", "media", "other"]
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -33,12 +51,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
       ]
     },
     "condition": {
       "urlFilter": "bytevcloudapi.com",
-      "resourceTypes": ["xmlhttprequest", "media", "other"]
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -47,12 +74,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
       ]
     },
     "condition": {
-      "urlFilter": "douyinpic.com",
-      "resourceTypes": ["image", "xmlhttprequest", "other"]
+      "urlFilter": "zjcdn.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -61,12 +97,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
       ]
     },
     "condition": {
-      "urlFilter": "byteimg.com",
-      "resourceTypes": ["image", "xmlhttprequest", "other"]
+      "urlFilter": "toutiaovod.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -75,12 +120,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
       ]
     },
     "condition": {
-      "urlFilter": "zjcdn.com",
-      "resourceTypes": ["xmlhttprequest", "media", "other"]
+      "urlFilter": "douyinpic.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -89,12 +143,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
       ]
     },
     "condition": {
-      "urlFilter": "toutiaovod.com",
-      "resourceTypes": ["xmlhttprequest", "media", "other"]
+      "urlFilter": "byteimg.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -103,12 +166,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.tiktok.com/"
+        }
       ]
     },
     "condition": {
       "urlFilter": "tiktokcdn.com",
-      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -117,12 +189,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.tiktok.com/"
+        }
       ]
     },
     "condition": {
       "urlFilter": "tiktokcdn-us.com",
-      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -131,12 +212,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.tiktok.com/"
+        }
       ]
     },
     "condition": {
       "urlFilter": "tiktokv.com",
-      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -145,12 +235,21 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.tiktok.com/"
+        }
       ]
     },
     "condition": {
       "urlFilter": "muscdn.com",
-      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   },
   {
@@ -159,12 +258,90 @@
     "action": {
       "type": "modifyHeaders",
       "requestHeaders": [
-        { "header": "Referer", "operation": "set", "value": "https://www.tiktok.com/" }
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.tiktok.com/"
+        }
       ]
     },
     "condition": {
       "urlFilter": "byteoversea.com",
-      "resourceTypes": ["image", "xmlhttprequest", "media", "other"]
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 13,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.tiktok.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "ibytedtos.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 14,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.xiaohongshu.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "xhscdn.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 15,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.xiaohongshu.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "xhscdn.net",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
     }
   }
 ]
