@@ -10,7 +10,10 @@ async function loadDownloaded() {
 const selectedIds = new Set();
 let batchRunning = false;
 
-const PLATFORM_NAME = { douyin: '抖音', tiktok: 'TikTok', xiaohongshu: '小红书' };
+const PLATFORM_NAME = {
+  douyin: '抖音', tiktok: 'TikTok', xiaohongshu: '小红书',
+  x: 'X', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn'
+};
 
 const listEl = document.getElementById('video-list');
 const totalCountEl = document.getElementById('total-count');
@@ -107,7 +110,7 @@ function renderList() {
     const empty = document.createElement('div');
     empty.className = 'empty';
     empty.textContent = videos.length === 0
-      ? '暂无捕获的视频。请打开抖音、TikTok 或小红书网页版，浏览或播放视频后这里会出现列表。'
+      ? '暂无捕获的视频。请打开抖音、TikTok、小红书、X、Instagram、Facebook 或 LinkedIn 网页版，浏览或播放视频后这里会出现列表。'
       : '没有匹配搜索的视频。';
     listEl.appendChild(empty);
     updateBatchButton();
