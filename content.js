@@ -281,6 +281,44 @@
     });
   } catch (_) {}
 
+  // Xiaohongshu author profile: list payloads may carry no stream and the
+  // API may not even fire on first load (SSR). Build placeholders straight
+  // from the visible cards so batch download always has something to work
+  // with; streams are resolved on download.
+  let domCollectTimer = null;
+  function collectDomPlaceholders() {
+    if (platform !== 'xiaohongshu') return;
+    if (!location.pathname.startsWith('/user/profile/')) return;
+    const author = document.querySelector('.user-name, [class*="userName"], h1')?.textContent?.trim() || 'xiaohongshu_author';
+    const found = [];
+    document.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').forEach((link) => {
+      const href = link.getAttribute('href') || '';
+      const id = extractIdFromHref(href);
+      if (!id || capturedMap.has(id)) return;
+      const card = link.closest('section, [class*="note-item"], [class*="noteItem"]') || link;
+      const img = card.querySelector('img');
+      const title = card.querySelector('[class*="title"], [class*="desc"]')?.textContent?.trim() || '';
+      const video = {
+        id, platform, author, desc: title.slice(0, 200),
+        cover: img?.src || '', createTime: null, duration: null,
+        pageUrl: `https://www.xiaohongshu.com/explore/${id}`,
+        detailUrl: new URL(href, location.origin).href,
+        url: '', urls: [], needsResolve: true
+      };
+      capturedMap.set(id, video);
+      found.push(video);
+    });
+    if (found.length) {
+      updateBadge();
+      syncToBackground(found);
+      scheduleDecorate();
+    }
+  }
+  function scheduleDomCollect() {
+    clearTimeout(domCollectTimer);
+    domCollectTimer = setTimeout(collectDomPlaceholders, 600);
+  }
+
   function decorateVideoCards() {
     if (!showCardButton) return;
     const linkSelector = CARD_LINK_SELECTORS[platform] ||
@@ -315,6 +353,7 @@
 
   let decorateTimer = null;
   function scheduleDecorate() {
+    scheduleDomCollect();
     if (decorateTimer) return;
     decorateTimer = setTimeout(() => {
       decorateTimer = null;
