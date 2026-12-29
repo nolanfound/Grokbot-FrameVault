@@ -407,7 +407,7 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
   // Facebook/Instagram CDN direct downloads intermittently fail in
   // chrome.downloads; fetch to a Blob first, then save the Blob.
   let downloadUrl = workingUrl;
-  if (video.platform === 'facebook' || video.platform === 'instagram') {
+  if (video.platform === 'facebook') {
     let lastInfo = null;
     downloadUrl = null;
     for (const candidate of [workingUrl, ...video.urls.filter((u) => u !== workingUrl)]) {
