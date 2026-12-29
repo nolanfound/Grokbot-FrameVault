@@ -253,8 +253,12 @@
       try { media = JSON.parse(video.mediaV2); } catch (_) {}
     }
     if (!media && video?.mediaV2 && typeof video.mediaV2 === 'object') media = video.mediaV2;
+    const originKey = video?.consumer?.originVideoKey || video?.consumer?.origin_video_key;
+    const originUrls = originKey
+      ? [`https://sns-video-bd.xhscdn.com/${String(originKey).replace(/^\/+/, '')}`]
+      : [];
     const stream = media?.stream;
-    if (!stream || typeof stream !== 'object') return [];
+    if (!stream || typeof stream !== 'object') return originUrls;
 
     const variants = [];
     for (const [codecKey, arr] of Object.entries(stream)) {
@@ -287,7 +291,7 @@
       }
     }
     variants.sort((a, b) => b.score - a.score);
-    return dedupeUrls(variants.flatMap((v) => v.urls)).slice(0, 12);
+    return dedupeUrls([...originUrls, ...variants.flatMap((v) => v.urls)]).slice(0, 12);
   }
 
   function xhsCover(note) {
@@ -787,6 +791,8 @@
       .replace(/&quot;/g, '"')
       .replace(/&#34;/g, '"')
       .replace(/:undefined(?=[,}])/g, ':null')
+      .replace(/:-?Infinity(?=[,}])/g, ':null')
+      .replace(/:NaN(?=[,}])/g, ':null')
       .replace(/\[undefined\]/g, '[null]');
     try { return JSON.parse(cleaned); } catch (_) { return null; }
   }
@@ -805,23 +811,38 @@
   function extractInitialState(html) {
     const marker = html.indexOf('__INITIAL_STATE__');
     if (marker < 0) return null;
-    const end = html.indexOf('</script>', marker);
-    if (end < 0) return null;
-    const segment = html.slice(marker, end);
-    // Form 2: window.__INITIAL_STATE__ = JSON.parse("{...escaped...}")
+    const segment = html.slice(marker, marker + 8 * 1024 * 1024);
     const parseAt = segment.indexOf('JSON.parse(');
-    if (parseAt >= 0) {
+    if (parseAt >= 0 && parseAt < 80) {
       const quoted = segment.slice(parseAt + 'JSON.parse('.length).trim();
       try {
-        const inner = JSON.parse(quoted.replace(/\);?\s*$/, ''));
+        const inner = JSON.parse(quoted.replace(/\);?[\s\S]*$/, ''));
         if (typeof inner === 'string') return parseJsonLoose(inner);
       } catch (_) {}
     }
+    // Brace-walk the object literal: regex/slice to </script> breaks when
+    // strings inside the state contain markup or the assignment is long.
     const start = segment.indexOf('{');
     if (start < 0) return null;
-    let text = segment.slice(start).trim();
-    if (text.endsWith(';')) text = text.slice(0, -1);
-    return parseJsonLoose(text);
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < segment.length; i++) {
+      const ch = segment[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) return parseJsonLoose(segment.slice(start, i + 1));
+      }
+    }
+    return null;
   }
 
   // Direct path lookup for Xiaohongshu detail state: the full state is
