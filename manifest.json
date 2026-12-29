@@ -19,7 +19,12 @@
       "matches": [
         "https://*.douyin.com/*",
         "https://*.tiktok.com/*",
-        "https://*.xiaohongshu.com/*"
+        "https://*.xiaohongshu.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.instagram.com/*",
+        "https://*.facebook.com/*",
+        "https://*.linkedin.com/*"
       ],
       "run_at": "document_start",
       "world": "MAIN"
@@ -34,7 +39,12 @@
       "matches": [
         "https://*.douyin.com/*",
         "https://*.tiktok.com/*",
-        "https://*.xiaohongshu.com/*"
+        "https://*.xiaohongshu.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.instagram.com/*",
+        "https://*.facebook.com/*",
+        "https://*.linkedin.com/*"
       ],
       "run_at": "document_idle"
     }
@@ -68,7 +78,16 @@
     "https://*.ibytedtos.com/*",
     "https://*.xiaohongshu.com/*",
     "https://*.xhscdn.com/*",
-    "https://*.xhscdn.net/*"
+    "https://*.xhscdn.net/*",
+    "https://*.x.com/*",
+    "https://*.twitter.com/*",
+    "https://*.twimg.com/*",
+    "https://*.instagram.com/*",
+    "https://*.cdninstagram.com/*",
+    "https://*.facebook.com/*",
+    "https://*.fbcdn.net/*",
+    "https://*.linkedin.com/*",
+    "https://*.licdn.com/*"
   ],
   "icons": {
     "128": "icons/icon128.png",
