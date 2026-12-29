@@ -172,7 +172,6 @@
         if (Array.isArray(item?.play_addr?.url_list)) raw.push(...item.play_addr.url_list);
       }
     }
-    if (Array.isArray(video.play_addr?.url_list)) raw.push(...video.play_addr.url_list);
     if (Array.isArray(video.bitRateList) && video.bitRateList.length > 0) {
       const sorted = [...video.bitRateList].sort((a, b) => (b.bitRate || 0) - (a.bitRate || 0));
       for (const item of sorted) {
@@ -182,7 +181,6 @@
         raw.push(...list);
       }
     }
-    if (Array.isArray(video.playAddr)) raw.push(...video.playAddr.map((p) => p?.src || p));
     if (typeof video.playApi === 'string' && video.playApi) raw.push(video.playApi);
     if (Array.isArray(video.bitrateInfo) && video.bitrateInfo.length > 0) {
       const sorted = [...video.bitrateInfo].sort((a, b) => (b.Bitrate || 0) - (a.Bitrate || 0));
@@ -191,6 +189,9 @@
         if (Array.isArray(list)) raw.push(...list);
       }
     }
+    // Default-quality addresses last: bitrate-sorted variants above win.
+    if (Array.isArray(video.play_addr?.url_list)) raw.push(...video.play_addr.url_list);
+    if (Array.isArray(video.playAddr)) raw.push(...video.playAddr.map((p) => p?.src || p));
     if (typeof video.playAddr === 'string' && video.playAddr) raw.push(video.playAddr);
     else if (Array.isArray(video.playAddr?.UrlList)) raw.push(...video.playAddr.UrlList);
     else if (Array.isArray(video.playAddr?.urlList)) raw.push(...video.playAddr.urlList);
