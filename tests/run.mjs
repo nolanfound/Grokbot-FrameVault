@@ -549,6 +549,27 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     off.error === 'disabled' && counter.count === 0);
 }
 
+
+// ---- Xiaohongshu detail resolve with huge state (direct lookup) ----
+{
+  const noteId = '65f0a1b2c3d4e5f60718293b';
+  const filler = {};
+  for (let i = 0; i < 4000; i++) filler[`k${i}`] = { a: { b: { c: i } }, list: [1, 2, 3] };
+  const state = { feed: filler, note: { noteDetailMap: { [noteId]: { note: {
+    noteId, displayTitle: '大状态小红书', time: 1767000000000,
+    user: { nickname: '作者己' },
+    cover: { urlDefault: 'https://sns-img.xhscdn.com/c2.jpg' },
+    video: { mediaV2: JSON.stringify({ stream: { EF4: [{ masterUrl: 'https://sns-video.xhscdn.com/big.mp4', format: 'mp4', videoCodec: 'h264', audioChannels: 2, width: 720, height: 1280 }] } }) }
+  } } } } };
+  const html = `<script>window.__INITIAL_STATE__=JSON.parse(${JSON.stringify(JSON.stringify(state))})</script>`;
+  const { sandbox, messages, handlers } = loadInject({ hostname: 'www.xiaohongshu.com', pathname: '/explore', detailHtml: html });
+  await handlers.message({ source: vm.runInContext('window', sandbox), origin: 'https://www.xiaohongshu.com',
+    data: { type: 'YX_RESOLVE', awemeId: noteId, resolveId: 'r_xhs_big', detailUrl: `https://www.xiaohongshu.com/explore/${noteId}?xsec_token=SECRET` } });
+  const v = messages.find((m) => m.type === 'YX_RESOLVED')?.video;
+  ok('detail resolve: xiaohongshu huge JSON.parse state via direct lookup',
+    v?.url === 'https://sns-video.xhscdn.com/big.mp4');
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
