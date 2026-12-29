@@ -361,9 +361,21 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
   const settings = await getDownloadSettings();
   const filename = buildFilename(video, settings.downloadDir);
   downloadNamesByUrl.set(workingUrl, filename);
+  // Facebook/Instagram CDN direct downloads intermittently fail in
+  // chrome.downloads; fetch to a Blob first, then save the Blob.
+  let downloadUrl = workingUrl;
+  if (video.platform === 'facebook' || video.platform === 'instagram') {
+    try {
+      const res = await fetch(workingUrl, { credentials: 'include' });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 10240) downloadUrl = URL.createObjectURL(blob);
+      }
+    } catch (_) {}
+  }
   try {
     const downloadId = await chrome.downloads.download({
-      url: workingUrl,
+      url: downloadUrl,
       filename,
       conflictAction: 'uniquify',
       saveAs: settings.saveAs
