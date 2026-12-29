@@ -1,54 +1,175 @@
 const tabVideos = new Map();
 const downloadNamesById = new Map();
 const downloadNamesByUrl = new Map();
+const MAX_VIDEOS_PER_TAB = 500;
+
+const PLATFORM_HOSTS = {
+  douyin: ['douyin.com'],
+  tiktok: ['tiktok.com'],
+  xiaohongshu: ['xiaohongshu.com']
+};
+// Only these CDN suffixes may ever be downloaded or previewed. This stops a
+// page script from spoofing a message and making the extension fetch an
+// arbitrary URL.
+const ALLOWED_MEDIA_SUFFIXES = [
+  'douyinvod.com', 'douyincdn.com', 'douyinpic.com', 'byteimg.com',
+  'bytevcloudapi.com', 'zjcdn.com', 'toutiaovod.com', 'douyin.com',
+  'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'muscdn.com',
+  'byteoversea.com', 'ibytedtos.com', 'tiktok.com',
+  'xhscdn.com', 'xhscdn.net', 'xiaohongshu.com'
+];
+const PLATFORM_LABEL = { douyin: 'douyin', tiktok: 'tiktok', xiaohongshu: 'xiaohongshu' };
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
+function hostMatches(hostname, suffix) {
+  return hostname === suffix || hostname.endsWith(`.${suffix}`);
+}
+
+function isAllowedMediaUrl(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' &&
+      ALLOWED_MEDIA_SUFFIXES.some((s) => hostMatches(u.hostname, s));
+  } catch (_) {
+    return false;
+  }
+}
+
+function platformOfTabUrl(value) {
+  try {
+    const { hostname } = new URL(value);
+    for (const [platform, suffixes] of Object.entries(PLATFORM_HOSTS)) {
+      if (suffixes.some((s) => hostMatches(hostname, s))) return platform;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function cleanText(value, max) {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+}
+
+function cleanPageUrl(value, platform) {
+  if (typeof value !== 'string') return '';
+  try {
+    const u = new URL(value);
+    const hosts = { douyin: 'douyin.com', tiktok: 'tiktok.com', xiaohongshu: 'xiaohongshu.com' };
+    if (u.protocol !== 'https:' || !hostMatches(u.hostname, hosts[platform] || '')) return '';
+    return `${u.origin}${u.pathname}`;
+  } catch (_) {
+    return '';
+  }
+}
+
+function sanitizeVideo(raw, expectedPlatform) {
+  if (!raw || typeof raw !== 'object') return null;
+  const platform = PLATFORM_LABEL[raw.platform] ? raw.platform : expectedPlatform;
+  if (!platform || (expectedPlatform && platform !== expectedPlatform)) return null;
+  const id = cleanText(String(raw.id || ''), 64);
+  if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  const urls = [];
+  const seen = new Set();
+  for (const u of [...(Array.isArray(raw.urls) ? raw.urls : []), raw.url]) {
+    if (typeof u === 'string' && isAllowedMediaUrl(u) && !seen.has(u)) {
+      seen.add(u);
+      urls.push(u);
+      if (urls.length >= 12) break;
+    }
+  }
+  if (urls.length === 0) return null;
+  const createTime = Number(raw.createTime);
+  const duration = Number(raw.duration);
+  return {
+    id,
+    platform,
+    author: cleanText(raw.author, 80) || `${platform}_author`,
+    desc: cleanText(raw.desc, 1000),
+    cover: isAllowedMediaUrl(raw.cover) ? raw.cover : '',
+    createTime: Number.isFinite(createTime) && createTime > 0 ? Math.floor(createTime) : null,
+    duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
+    url: urls[0],
+    urls,
+    pageUrl: cleanPageUrl(raw.pageUrl, platform)
+  };
+}
+
+// ---- per-tab captured list, mirrored to session storage so a service
+// worker restart does not empty the side panel ----
+let restorePromise = null;
+function restoreSession() {
+  if (!restorePromise) {
+    restorePromise = chrome.storage.session.get('tabVideos')
+      .then((data) => {
+        const saved = data?.tabVideos || {};
+        for (const [tabId, videos] of Object.entries(saved)) {
+          const map = new Map();
+          for (const v of videos || []) {
+            const clean = sanitizeVideo(v, v?.platform);
+            if (clean) map.set(clean.id, clean);
+          }
+          if (map.size) tabVideos.set(Number(tabId), map);
+        }
+      })
+      .catch(() => {});
+  }
+  return restorePromise;
+}
+
+let persistTimer = null;
+function persistSession() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    const out = {};
+    for (const [tabId, map] of tabVideos.entries()) out[tabId] = Array.from(map.values());
+    chrome.storage.session.set({ tabVideos: out }).catch(() => {});
+  }, 300);
+}
+
+function notifyUpdated(tabId) {
+  chrome.runtime.sendMessage({ type: 'VIDEOS_UPDATED', tabId }).catch(() => {});
+}
 
 chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   const name =
     downloadNamesById.get(item.id) ||
     downloadNamesByUrl.get(item.url) ||
     downloadNamesByUrl.get(item.finalUrl);
-
   if (name && item.byExtensionId === chrome.runtime.id) {
     downloadNamesById.delete(item.id);
     downloadNamesByUrl.delete(item.url);
     downloadNamesByUrl.delete(item.finalUrl);
     suggest({ filename: name, conflictAction: 'uniquify' });
-    return;
   }
 });
 
 function sanitizeFilename(name) {
-  return (name || 'douyin_author')
+  return (name || 'author')
     .replace(/[\\/:*?"<>|\r\n]+/g, '_')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 40) || 'douyin_author';
+    .slice(0, 40) || 'author';
 }
 
 function randomCode(len = 6) {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
   let out = '';
-  for (let i = 0; i < len; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
+  for (let i = 0; i < len; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
   return out;
 }
 
 function formatYYMMDD(tsSeconds) {
-  if (!tsSeconds || !Number.isFinite(tsSeconds) || tsSeconds <= 0) return '';
+  if (!tsSeconds) return '';
   const d = new Date(tsSeconds * 1000);
   if (Number.isNaN(d.getTime())) return '';
-  const yy = String(d.getFullYear()).slice(-2);
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yy}${mm}${dd}`;
+  return `${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function sanitizeSubdir(dir, author) {
+function sanitizeSubdir(dir, video) {
   if (!dir || typeof dir !== 'string') return '';
-  const replaced = dir.replace(/\{author\}/g, sanitizeFilename(author));
+  const replaced = dir
+    .replace(/\{author\}/g, sanitizeFilename(video?.author))
+    .replace(/\{platform\}/g, PLATFORM_LABEL[video?.platform] || 'video');
   return replaced
     .replace(/\\/g, '/')
     .split('/')
@@ -58,101 +179,235 @@ function sanitizeSubdir(dir, author) {
 }
 
 async function getDownloadSettings() {
-  const data = await chrome.storage.local.get(['downloadDir', 'saveAs']).catch(() => ({}));
+  const data = await chrome.storage.local.get(['downloadDir', 'saveAs', 'coverWithVideo', 'captionWithVideo']).catch(() => ({}));
   return {
     downloadDir: typeof data.downloadDir === 'string' ? data.downloadDir : '',
-    saveAs: Boolean(data.saveAs)
+    saveAs: Boolean(data.saveAs),
+    coverWithVideo: Boolean(data.coverWithVideo),
+    captionWithVideo: Boolean(data.captionWithVideo)
   };
 }
 
-function buildFilename(video, downloadDir = '') {
+function buildFilename(video, downloadDir = '', suffix = '', ext = 'mp4') {
   const author = sanitizeFilename(video?.author);
   const datePart = formatYYMMDD(video?.createTime);
-  const rand = randomCode(6);
-  const base = datePart ? `${author}_${datePart}_${rand}.mp4` : `${author}_${rand}.mp4`;
-  const subdir = sanitizeSubdir(downloadDir, video?.author);
+  const platform = PLATFORM_LABEL[video?.platform] || 'video';
+  const base = datePart
+    ? `${platform}_${author}_${datePart}_${randomCode()}${suffix}.${ext}`
+    : `${platform}_${author}_${randomCode()}${suffix}.${ext}`;
+  const subdir = sanitizeSubdir(downloadDir, video);
   return subdir ? `${subdir}/${base}` : base;
 }
 
-async function pickWorkingUrl(video) {
-  const candidates = Array.isArray(video?.urls) && video.urls.length > 0
-    ? video.urls
-    : video?.url
-      ? [video.url]
-      : [];
+function coverExtension(url) {
+  try {
+    const path = new URL(url).pathname.toLowerCase();
+    const m = path.match(/\.(jpe?g|png|webp|avif)$/);
+    if (m) return m[1] === 'jpeg' ? 'jpg' : m[1];
+  } catch (_) {}
+  return 'jpg';
+}
 
+async function downloadCover(rawVideo, expectedPlatform = null, presetFilename = null) {
+  const video = sanitizeVideo(rawVideo, expectedPlatform);
+  if (!video?.cover) throw new Error('没有捕获到封面地址');
+  const settings = await getDownloadSettings();
+  const filename = presetFilename || buildFilename(video, settings.downloadDir, '_cover', coverExtension(video.cover));
+  downloadNamesByUrl.set(video.cover, filename);
+  try {
+    const downloadId = await chrome.downloads.download({
+      url: video.cover,
+      filename,
+      conflictAction: 'uniquify',
+      saveAs: settings.saveAs
+    });
+    if (downloadId != null) downloadNamesById.set(downloadId, filename);
+    return downloadId;
+  } catch (err) {
+    downloadNamesByUrl.delete(video.cover);
+    throw err;
+  }
+}
+
+async function pickWorkingUrl(video) {
+  const candidates = video.urls;
   for (const u of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
     try {
       const res = await fetch(u, {
         credentials: 'include',
         headers: { Range: 'bytes=0-1023' },
-        redirect: 'follow'
+        redirect: 'follow',
+        signal: controller.signal
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (res.ok && !ct.includes('text/html')) {
+      if (res.ok && !ct.includes('text/html') && isAllowedMediaUrl(res.url || u)) {
         return res.url || u;
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      clearTimeout(timer);
+    }
   }
-  return null;
+  // Probing can fail for reasons the download itself would not (CORS,
+  // range handling). Fall back to the best candidate instead of giving up.
+  return candidates[0] || null;
 }
 
-async function downloadVideo(video) {
-  if (!video?.url && !video?.urls?.length) {
-    throw new Error('No video URL');
-  }
+const HISTORY_KEY = 'downloadedIds';
+const HISTORY_CAP = 2000;
+
+function historyTime(value) {
+  return typeof value === 'number' ? value : Number(value?.t) || 0;
+}
+
+async function readHistoryMap() {
+  const data = await chrome.storage.local.get(HISTORY_KEY).catch(() => ({}));
+  return data[HISTORY_KEY] && typeof data[HISTORY_KEY] === 'object' ? data[HISTORY_KEY] : {};
+}
+
+async function markDownloaded(video, filename = '') {
+  try {
+    const map = await readHistoryMap();
+    map[`${video.platform}:${video.id}`] = {
+      t: Date.now(),
+      author: video.author || '',
+      desc: (video.desc || '').slice(0, 200),
+      cover: video.cover || '',
+      pageUrl: video.pageUrl || '',
+      filename
+    };
+    const entries = Object.entries(map);
+    if (entries.length > HISTORY_CAP) {
+      entries.sort((a, b) => historyTime(a[1]) - historyTime(b[1]));
+      for (const [key] of entries.slice(0, entries.length - HISTORY_CAP)) delete map[key];
+    }
+    await chrome.storage.local.set({ [HISTORY_KEY]: map });
+    chrome.runtime.sendMessage({ type: 'HISTORY_UPDATED' }).catch(() => {});
+  } catch (_) {}
+}
+
+async function getDownloadedKeys() {
+  return Object.keys(await readHistoryMap());
+}
+
+async function getHistoryEntries() {
+  const map = await readHistoryMap();
+  return Object.entries(map)
+    .map(([key, value]) => {
+      const sep = key.indexOf(':');
+      const base = { key, platform: key.slice(0, sep), id: key.slice(sep + 1) };
+      return typeof value === 'number'
+        ? { ...base, t: value, author: '', desc: '', cover: '', pageUrl: '', filename: '' }
+        : { ...base, t: historyTime(value), author: value?.author || '', desc: value?.desc || '',
+            cover: value?.cover || '', pageUrl: value?.pageUrl || '', filename: value?.filename || '' };
+    })
+    .sort((a, b) => b.t - a.t);
+}
+
+async function downloadCaption(video, videoFilename) {
+  const date = video.createTime
+    ? new Date(video.createTime * 1000).toLocaleString('zh-CN', { hour12: false })
+    : '';
+  const lines = [
+    `标题/文案：${video.desc || ''}`,
+    `作者：${video.author || ''}`,
+    `平台：${video.platform}`,
+    date ? `发布时间：${date}` : '',
+    video.pageUrl ? `原链接：${video.pageUrl}` : '',
+    `视频ID：${video.id}`,
+    `下载时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`
+  ].filter(Boolean);
+  const text = lines.join('\n') + '\n';
+  const url = 'data:text/plain;charset=utf-8,' + encodeURIComponent(text);
+  const filename = videoFilename.replace(/\.mp4$/, '.txt');
+  await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
+}
+
+async function downloadVideo(rawVideo, expectedPlatform = null) {
+  const video = sanitizeVideo(rawVideo, expectedPlatform);
+  if (!video) throw new Error('无法识别的视频地址');
   const workingUrl = await pickWorkingUrl(video);
-  if (!workingUrl) {
-    throw new Error('Video URL unavailable');
-  }
+  if (!workingUrl) throw new Error('视频地址不可用，请刷新页面后重试');
   const settings = await getDownloadSettings();
   const filename = buildFilename(video, settings.downloadDir);
   downloadNamesByUrl.set(workingUrl, filename);
-  const downloadId = await chrome.downloads.download({
-    url: workingUrl,
-    filename,
-    conflictAction: 'uniquify',
-    saveAs: settings.saveAs
-  });
-  if (downloadId != null) {
-    downloadNamesById.set(downloadId, filename);
+  try {
+    const downloadId = await chrome.downloads.download({
+      url: workingUrl,
+      filename,
+      conflictAction: 'uniquify',
+      saveAs: settings.saveAs
+    });
+    if (downloadId != null) downloadNamesById.set(downloadId, filename);
+    markDownloaded(video, filename);
+    if (settings.captionWithVideo) {
+      downloadCaption(video, filename).catch(() => {});
+    }
+    if (settings.coverWithVideo && video.cover) {
+      const coverName = filename.replace(/\.mp4$/, `_cover.${coverExtension(video.cover)}`);
+      downloadCover(video, expectedPlatform, coverName).catch(() => {});
+    }
+    return downloadId;
+  } catch (err) {
+    downloadNamesByUrl.delete(workingUrl);
+    throw err;
   }
-  return downloadId;
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   tabVideos.delete(tabId);
+  persistSession();
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'loading') {
     tabVideos.delete(tabId);
-    chrome.runtime.sendMessage({ type: 'VIDEOS_UPDATED', tabId }).catch(() => {});
+    persistSession();
+    notifyUpdated(tabId);
   }
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg?.type === 'RESET_VIDEOS' && sender.tab?.id != null) {
-    const tabId = sender.tab.id;
-    tabVideos.delete(tabId);
-    chrome.runtime.sendMessage({ type: 'VIDEOS_UPDATED', tabId }).catch(() => {});
+  const senderPlatform = sender.tab?.url ? platformOfTabUrl(sender.tab.url) : null;
+
+  if (msg?.type === 'RESET_VIDEOS' && sender.tab?.id != null && senderPlatform) {
+    tabVideos.delete(sender.tab.id);
+    persistSession();
+    notifyUpdated(sender.tab.id);
     return false;
   }
 
-  if (msg?.type === 'ADD_VIDEOS' && sender.tab?.id != null) {
+  if (msg?.type === 'ADD_VIDEOS' && sender.tab?.id != null && senderPlatform) {
     const tabId = sender.tab.id;
-    if (!tabVideos.has(tabId)) tabVideos.set(tabId, new Map());
-    const map = tabVideos.get(tabId);
-    for (const v of msg.videos || []) {
-      if (v?.id && v?.url) map.set(v.id, v);
-    }
-    chrome.runtime.sendMessage({ type: 'VIDEOS_UPDATED', tabId }).catch(() => {});
+    restoreSession().then(() => {
+      if (!tabVideos.has(tabId)) tabVideos.set(tabId, new Map());
+      const map = tabVideos.get(tabId);
+      for (const raw of msg.videos || []) {
+        const v = sanitizeVideo(raw, senderPlatform);
+        if (v) map.set(v.id, v);
+      }
+      while (map.size > MAX_VIDEOS_PER_TAB) map.delete(map.keys().next().value);
+      persistSession();
+      notifyUpdated(tabId);
+    });
     return false;
   }
 
   if (msg?.type === 'GET_VIDEOS') {
-    const map = tabVideos.get(msg.tabId);
-    sendResponse({ videos: map ? Array.from(map.values()) : [] });
+    restoreSession().then(() => {
+      const map = tabVideos.get(msg.tabId);
+      sendResponse({ videos: map ? Array.from(map.values()) : [] });
+    });
+    return true;
+  }
+
+  if (msg?.type === 'CLEAR_VIDEOS' && typeof msg.tabId === 'number') {
+    tabVideos.delete(msg.tabId);
+    persistSession();
+    notifyUpdated(msg.tabId);
+    sendResponse({ ok: true });
     return true;
   }
 
@@ -161,24 +416,75 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
+  if (msg?.type === 'GET_DOWNLOADED') {
+    getDownloadedKeys()
+      .then((keys) => sendResponse({ ok: true, keys }))
+      .catch(() => sendResponse({ ok: false, keys: [] }));
+    return true;
+  }
+
+  if (msg?.type === 'GET_HISTORY') {
+    getHistoryEntries()
+      .then((entries) => sendResponse({ ok: true, entries }))
+      .catch(() => sendResponse({ ok: false, entries: [] }));
+    return true;
+  }
+
+  if (msg?.type === 'REMOVE_HISTORY' && typeof msg.key === 'string') {
+    (async () => {
+      const map = await readHistoryMap();
+      delete map[msg.key];
+      await chrome.storage.local.set({ [HISTORY_KEY]: map }).catch(() => {});
+      chrome.runtime.sendMessage({ type: 'HISTORY_UPDATED' }).catch(() => {});
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  if (msg?.type === 'CLEAR_HISTORY') {
+    chrome.storage.local.remove(HISTORY_KEY)
+      .then(() => {
+        chrome.runtime.sendMessage({ type: 'HISTORY_UPDATED' }).catch(() => {});
+        sendResponse({ ok: true });
+      })
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
   if (msg?.type === 'DOWNLOAD_ONE') {
-    downloadVideo(msg.video).then(() => sendResponse({ ok: true })).catch((err) => {
-      sendResponse({ ok: false, error: String(err) });
-    });
+    downloadVideo(msg.video, senderPlatform)
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+    return true;
+  }
+
+  if (msg?.type === 'DOWNLOAD_COVER') {
+    downloadCover(msg.video, senderPlatform)
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
     return true;
   }
 
   if (msg?.type === 'DOWNLOAD_BATCH') {
-    const list = msg.videos || [];
+    const list = Array.isArray(msg.videos) ? msg.videos.slice(0, 200) : [];
     (async () => {
-      for (const v of list) {
+      let ok = 0;
+      let failed = 0;
+      for (let i = 0; i < list.length; i++) {
         try {
-          await downloadVideo(v);
-        } catch (_) {}
+          await downloadVideo(list[i], senderPlatform);
+          ok++;
+        } catch (_) {
+          failed++;
+        }
+        chrome.runtime.sendMessage({
+          type: 'BATCH_PROGRESS', done: i + 1, total: list.length, ok, failed
+        }).catch(() => {});
         await new Promise((r) => setTimeout(r, 400));
       }
-      sendResponse({ ok: true, count: list.length });
+      sendResponse({ ok: failed === 0, count: list.length, succeeded: ok, failed });
     })();
     return true;
   }
+  return false;
 });
