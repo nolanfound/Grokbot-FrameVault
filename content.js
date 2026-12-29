@@ -196,8 +196,47 @@
     return extractIdFromHref(location.pathname + location.search);
   }
 
+
+  // Facebook/Instagram: download via page-context blob + anchor click.
+  // chrome.downloads kept renaming/failing these; the anchor path lets
+  // us pin filename and MIME type ourselves.
+  async function downloadViaAnchor(video) {
+    const candidates = [video.url, ...(video.urls || [])].filter(Boolean);
+    for (const url of [...new Set(candidates)]) {
+      try {
+        const res = await fetch(url, { credentials: 'include' });
+        if (!res.ok) continue;
+        const blob = await res.blob();
+        const type = (blob.type || '').toLowerCase();
+        if (type.startsWith('text/') || blob.size <= 10240) continue;
+        const typed = new Blob([blob], { type: 'video/mp4' });
+        const objectUrl = URL.createObjectURL(typed);
+        const author = String(video.author || 'author').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 40);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = `${platform}_${author}_${Math.random().toString(36).slice(2, 8)}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+        safeSend({ type: 'MARK_DOWNLOADED', video, filename: a.download });
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   async function downloadWithFeedback(video, btn) {
     if (btn) btn.disabled = true;
+    if (platform === 'facebook' || platform === 'instagram') {
+      const okAnchor = await downloadViaAnchor(video);
+      if (btn) {
+        btn.innerHTML = okAnchor ? CHECK_SVG : ERR_SVG;
+        setTimeout(() => { btn.innerHTML = ARROW_SVG; btn.disabled = false; }, 1500);
+      }
+      toast(okAnchor ? '已开始下载' : '下载失败：直链抓取失败，请刷新页面后重试');
+      return okAnchor;
+    }
     const res = await safeSend({ type: 'DOWNLOAD_ONE', video }).catch(() => null);
     if (btn) {
       btn.innerHTML = res?.ok ? CHECK_SVG : ERR_SVG;
