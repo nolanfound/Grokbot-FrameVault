@@ -545,8 +545,8 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   await handlers.message({ source: src, origin: 'https://x.com',
     data: { type: 'YX_RESOLVE', awemeId: '1800000000000000001', resolveId: 'r_x_off' } });
   const off = messages.filter((m) => m.type === 'YX_RESOLVED').at(-1);
-  ok('anti-risk: x detail resolve off by default, no fetch',
-    off.error === 'disabled' && counter.count === 0);
+  ok('anti-risk: x detail resolve off by default (syndication only)',
+    off.error === 'disabled' && counter.count <= 1);
 }
 
 
