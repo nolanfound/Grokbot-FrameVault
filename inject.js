@@ -311,11 +311,19 @@
   function toXhsVideoObj(rawItem) {
     if (!rawItem || typeof rawItem !== 'object') return null;
     const note = rawItem.noteCard || rawItem.note_card || rawItem.note || rawItem;
-    if (!note || typeof note !== 'object' || !note.video) return null;
+    if (!note || typeof note !== 'object') return null;
+    const isVideoNote = Boolean(note.video) || note.type === 'video' || rawItem.type === 'video';
+    if (!isVideoNote) return null;
     const id = note.noteId || note.note_id || note.id || rawItem.id;
     if (!id || !/^[0-9a-f]{16,32}$/i.test(String(id))) return null;
     const urls = xhsStreamUrls(note.video);
-    if (urls.length === 0) return null;
+    // Profile/feed list payloads often carry only cover+title, no stream.
+    // Keep a placeholder so the side panel can list it and resolve the
+    // stream on download (detail page, anti-risk paced).
+    const needsResolve = urls.length === 0;
+    const xsecToken = rawItem.xsecToken || rawItem.xsec_token || note.xsecToken || note.xsec_token || '';
+    const detailUrl = `https://www.xiaohongshu.com/explore/${id}` +
+      (xsecToken ? `?xsec_token=${encodeURIComponent(xsecToken)}&xsec_source=pc_user` : '');
     const title = (note.displayTitle || note.display_title || note.title || '').trim();
     const desc = (note.desc || '').trim();
     const durationRaw = Number(
@@ -335,9 +343,11 @@
       duration: Number.isFinite(durationRaw) && durationRaw > 0
         ? Math.round(durationRaw > 10000 ? durationRaw / 1000 : durationRaw)
         : null,
-      pageUrl: pageUrl(),
-      url: urls[0],
-      urls
+      pageUrl: `https://www.xiaohongshu.com/explore/${id}`,
+      url: urls[0] || '',
+      urls,
+      needsResolve,
+      detailUrl
     };
   }
 
@@ -572,7 +582,10 @@
   function emitVideos(videos) {
     if (!videos || videos.length === 0) return;
     const byId = new Map();
-    for (const v of videos) if (v?.id && v?.url) byId.set(v.id, v);
+    for (const v of videos) if (v?.id && (v?.url || v?.needsResolve)) {
+      const prev = byId.get(v.id);
+      if (!prev || (prev.needsResolve && v.url)) byId.set(v.id, v);
+    }
     if (byId.size) post('YX_VIDEOS', { videos: Array.from(byId.values()).slice(0, 300) });
   }
 
@@ -595,6 +608,7 @@
       visited.add(obj);
       if (obj.video) consider(obj);
       if (obj.noteCard || obj.note_card) consider(obj);
+      if (isXhs && obj.type === 'video' && (obj.noteId || obj.note_id || obj.id)) consider(obj);
       if (isNewPlatform && (
         obj.video_info || obj.video_versions || obj.playable_url ||
         obj.browser_native_hd_url || obj.browser_native_sd_url ||
