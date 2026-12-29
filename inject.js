@@ -1,14 +1,37 @@
 (() => {
-  if (window.__DY_DL_HOOKED__) return;
-  window.__DY_DL_HOOKED__ = true;
+  if (window.__YX_HOOKED__) return;
+  window.__YX_HOOKED__ = true;
 
-  const isTikTok = location.hostname.includes('tiktok.com');
+  const host = location.hostname;
+  const platform = host.endsWith('xiaohongshu.com')
+    ? 'xiaohongshu'
+    : host.includes('tiktok.com')
+      ? 'tiktok'
+      : 'douyin';
+  const isTikTok = platform === 'tiktok';
+  const isXhs = platform === 'xiaohongshu';
+  const origin = location.origin;
   let lastPath = location.pathname;
+  let lastUrl = location.href;
+
+  function post(type, extra) {
+    window.postMessage({ type, platform, ...extra }, origin);
+  }
+
+  function scanSSRSoon() {
+    setTimeout(() => emitVideos(scanSSRData()), 500);
+    setTimeout(() => emitVideos(scanSSRData()), 1600);
+  }
 
   function notifyRouteChange() {
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
-      window.postMessage({ type: 'DY_DL_RESET' }, '*');
+      lastUrl = location.href;
+      post('YX_RESET', {});
+      scanSSRSoon();
+    } else if (location.href !== lastUrl) {
+      lastUrl = location.href;
+      scanSSRSoon();
     }
   }
 
@@ -18,15 +41,14 @@
     notifyRouteChange();
     return ret;
   };
-
   const origReplaceState = history.replaceState;
   history.replaceState = function (...args) {
     const ret = origReplaceState.apply(this, args);
     notifyRouteChange();
     return ret;
   };
-
   window.addEventListener('popstate', notifyRouteChange);
+  setInterval(notifyRouteChange, 800);
 
   function getUserPageSecUid() {
     const m = location.pathname.match(/^\/user\/([^/?#]+)/);
@@ -35,7 +57,16 @@
 
   function shouldCaptureRequest(reqUrl) {
     if (!reqUrl) return false;
-
+    if (isXhs) {
+      if (!reqUrl.includes('/api/sns/web/')) return false;
+      return !(
+        reqUrl.includes('/comment/') ||
+        reqUrl.includes('/message/') ||
+        reqUrl.includes('/notification/') ||
+        reqUrl.includes('/login/') ||
+        reqUrl.includes('/captcha')
+      );
+    }
     if (isTikTok) {
       if (location.pathname.startsWith('/@') && !location.pathname.includes('/video/')) {
         return (
@@ -56,11 +87,7 @@
         reqUrl.includes('/api/item/detail/')
       );
     }
-
-    if (!reqUrl.includes('/aweme/v1/web/') && !reqUrl.includes('/aweme/v2/web/')) {
-      return false;
-    }
-
+    if (!reqUrl.includes('/aweme/v1/web/') && !reqUrl.includes('/aweme/v2/web/')) return false;
     const userSecUid = getUserPageSecUid();
     if (userSecUid) {
       const isProfileApi =
@@ -68,16 +95,10 @@
         reqUrl.includes('/aweme/favorite/') ||
         reqUrl.includes('/mix/aweme/');
       if (!isProfileApi) return false;
-      if (reqUrl.includes('sec_user_id=') && !reqUrl.includes(`sec_user_id=${userSecUid}`)) {
-        return false;
-      }
+      if (reqUrl.includes('sec_user_id=') && !reqUrl.includes(`sec_user_id=${userSecUid}`)) return false;
       return true;
     }
-
-    if (location.pathname.startsWith('/video/')) {
-      return reqUrl.includes('/aweme/detail/');
-    }
-
+    if (location.pathname.startsWith('/video/')) return reqUrl.includes('/aweme/detail/');
     if (
       reqUrl.includes('/comment/') ||
       reqUrl.includes('/user/profile/') ||
@@ -86,7 +107,6 @@
     ) {
       return false;
     }
-
     return true;
   }
 
@@ -97,64 +117,13 @@
 
   function normalizeUrl(u) {
     if (!u || typeof u !== 'string') return '';
-    if (u.startsWith('//')) return `https:${u}`;
-    if (u.startsWith('http://')) return u.replace(/^http:\/\//, 'https://');
-    return u;
+    let out = u.trim();
+    if (out.startsWith('//')) out = `https:${out}`;
+    if (out.startsWith('http://')) out = out.replace(/^http:\/\//, 'https://');
+    return out.startsWith('https://') ? out : '';
   }
 
-  function collectUrls(video) {
-    if (!video) return [];
-    const raw = [];
-
-    // Douyin snake_case
-    if (Array.isArray(video.bit_rate) && video.bit_rate.length > 0) {
-      const sorted = [...video.bit_rate].sort((a, b) => (b.bit_rate || 0) - (a.bit_rate || 0));
-      for (const item of sorted) {
-        if (Array.isArray(item?.play_addr?.url_list)) raw.push(...item.play_addr.url_list);
-      }
-    }
-    if (Array.isArray(video.play_addr?.url_list)) {
-      raw.push(...video.play_addr.url_list);
-    }
-
-    // Douyin camelCase SSR / React Fiber
-    if (Array.isArray(video.bitRateList) && video.bitRateList.length > 0) {
-      const sorted = [...video.bitRateList].sort((a, b) => (b.bitRate || 0) - (a.bitRate || 0));
-      for (const item of sorted) {
-        const list = Array.isArray(item?.playAddr)
-          ? item.playAddr.map((p) => p?.src || p)
-          : item?.playAddr?.urlList || [];
-        raw.push(...list);
-      }
-    }
-    if (Array.isArray(video.playAddr)) {
-      raw.push(...video.playAddr.map((p) => p?.src || p));
-    }
-    if (typeof video.playApi === 'string' && video.playApi) {
-      raw.push(video.playApi);
-    }
-
-    // TikTok bitrateInfo / playAddr / downloadAddr
-    if (Array.isArray(video.bitrateInfo) && video.bitrateInfo.length > 0) {
-      const sorted = [...video.bitrateInfo].sort((a, b) => (b.Bitrate || 0) - (a.Bitrate || 0));
-      for (const item of sorted) {
-        const list = item?.PlayAddr?.UrlList || item?.PlayAddr?.urlList || [];
-        if (Array.isArray(list)) raw.push(...list);
-      }
-    }
-    if (typeof video.playAddr === 'string' && video.playAddr) {
-      raw.push(video.playAddr);
-    } else if (Array.isArray(video.playAddr?.UrlList)) {
-      raw.push(...video.playAddr.UrlList);
-    } else if (Array.isArray(video.playAddr?.urlList)) {
-      raw.push(...video.playAddr.urlList);
-    }
-    if (typeof video.downloadAddr === 'string' && video.downloadAddr) {
-      raw.push(video.downloadAddr);
-    } else if (Array.isArray(video.downloadAddr?.UrlList)) {
-      raw.push(...video.downloadAddr.UrlList);
-    }
-
+  function dedupeUrls(raw) {
     const unique = [];
     const seen = new Set();
     for (const u of raw) {
@@ -164,13 +133,60 @@
         unique.push(nu);
       }
     }
+    return unique;
+  }
 
+  function pageUrl() {
+    return `${location.origin}${location.pathname}`;
+  }
+
+  function toEpochSeconds(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+  }
+
+  // ---------- Douyin / TikTok ----------
+  function collectUrls(video) {
+    if (!video) return [];
+    const raw = [];
+    if (Array.isArray(video.bit_rate) && video.bit_rate.length > 0) {
+      const sorted = [...video.bit_rate].sort((a, b) => (b.bit_rate || 0) - (a.bit_rate || 0));
+      for (const item of sorted) {
+        if (Array.isArray(item?.play_addr?.url_list)) raw.push(...item.play_addr.url_list);
+      }
+    }
+    if (Array.isArray(video.play_addr?.url_list)) raw.push(...video.play_addr.url_list);
+    if (Array.isArray(video.bitRateList) && video.bitRateList.length > 0) {
+      const sorted = [...video.bitRateList].sort((a, b) => (b.bitRate || 0) - (a.bitRate || 0));
+      for (const item of sorted) {
+        const list = Array.isArray(item?.playAddr)
+          ? item.playAddr.map((p) => p?.src || p)
+          : item?.playAddr?.urlList || [];
+        raw.push(...list);
+      }
+    }
+    if (Array.isArray(video.playAddr)) raw.push(...video.playAddr.map((p) => p?.src || p));
+    if (typeof video.playApi === 'string' && video.playApi) raw.push(video.playApi);
+    if (Array.isArray(video.bitrateInfo) && video.bitrateInfo.length > 0) {
+      const sorted = [...video.bitrateInfo].sort((a, b) => (b.Bitrate || 0) - (a.Bitrate || 0));
+      for (const item of sorted) {
+        const list = item?.PlayAddr?.UrlList || item?.PlayAddr?.urlList || [];
+        if (Array.isArray(list)) raw.push(...list);
+      }
+    }
+    if (typeof video.playAddr === 'string' && video.playAddr) raw.push(video.playAddr);
+    else if (Array.isArray(video.playAddr?.UrlList)) raw.push(...video.playAddr.UrlList);
+    else if (Array.isArray(video.playAddr?.urlList)) raw.push(...video.playAddr.urlList);
+    if (typeof video.downloadAddr === 'string' && video.downloadAddr) raw.push(video.downloadAddr);
+    else if (Array.isArray(video.downloadAddr?.UrlList)) raw.push(...video.downloadAddr.UrlList);
+
+    const unique = dedupeUrls(raw);
     unique.sort((a, b) => {
       const aPlay = a.includes('/aweme/v1/play') ? 1 : 0;
       const bPlay = b.includes('/aweme/v1/play') ? 1 : 0;
       return aPlay - bPlay;
     });
-
     return unique;
   }
 
@@ -178,12 +194,12 @@
     if (!video) return '';
     return normalizeUrl(
       pickHttps(video.cover?.url_list) ||
-      pickHttps(video.origin_cover?.url_list) ||
-      pickHttps(video.dynamic_cover?.url_list) ||
-      (typeof video.cover === 'string' ? video.cover : '') ||
-      (typeof video.originCover === 'string' ? video.originCover : '') ||
-      (typeof video.dynamicCover === 'string' ? video.dynamicCover : '') ||
-      ''
+        pickHttps(video.origin_cover?.url_list) ||
+        pickHttps(video.dynamic_cover?.url_list) ||
+        (typeof video.cover === 'string' ? video.cover : '') ||
+        (typeof video.originCover === 'string' ? video.originCover : '') ||
+        (typeof video.dynamicCover === 'string' ? video.dynamicCover : '') ||
+        ''
     );
   }
 
@@ -193,17 +209,10 @@
     if (!id) return null;
     const urls = collectUrls(item.video);
     if (urls.length === 0) return null;
-
-    const rawTs = Number(item.create_time ?? item.createTime);
-    const createTime =
-      Number.isFinite(rawTs) && rawTs > 0
-        ? rawTs > 1e12
-          ? Math.floor(rawTs / 1000)
-          : rawTs
-        : null;
-
+    const durationRaw = Number(item.video?.duration ?? item.duration);
     return {
       id: String(id),
+      platform,
       author:
         item.author?.nickname ||
         item.authorInfo?.nickname ||
@@ -211,7 +220,106 @@
         (isTikTok ? 'tiktok_author' : 'douyin_author'),
       desc: (item.desc || '').trim(),
       cover: pickCoverUrl(item.video),
-      createTime,
+      createTime: toEpochSeconds(item.create_time ?? item.createTime),
+      duration: Number.isFinite(durationRaw) && durationRaw > 0
+        ? Math.round(durationRaw > 10000 ? durationRaw / 1000 : durationRaw)
+        : null,
+      pageUrl: pageUrl(),
+      url: urls[0],
+      urls: urls.slice(0, 12)
+    };
+  }
+
+  // ---------- Xiaohongshu ----------
+  function xhsStreamUrls(video) {
+    let media = video?.media;
+    if (!media && typeof video?.mediaV2 === 'string') {
+      try { media = JSON.parse(video.mediaV2); } catch (_) {}
+    }
+    if (!media && video?.mediaV2 && typeof video.mediaV2 === 'object') media = video.mediaV2;
+    const stream = media?.stream;
+    if (!stream || typeof stream !== 'object') return [];
+
+    const variants = [];
+    for (const [codecKey, arr] of Object.entries(stream)) {
+      if (!Array.isArray(arr)) continue;
+      for (const item of arr) {
+        if (!item || typeof item !== 'object') continue;
+        const urls = dedupeUrls([
+          item.masterUrl,
+          item.master_url,
+          item.url,
+          ...(Array.isArray(item.backupUrls) ? item.backupUrls : []),
+          ...(Array.isArray(item.backup_urls) ? item.backup_urls : [])
+        ]);
+        if (urls.length === 0) continue;
+        const codec = String(item.videoCodec || item.codec || codecKey || '').toLowerCase();
+        const codecScore = /h264|avc/.test(codec) ? 3 : /h265|hevc/.test(codec) ? 2 : /av1/.test(codec) ? 1 : 0;
+        const hasAudio = Number(item.audioChannels || item.audio_channels || 0) > 0 ||
+          Number(item.audioBitrate || item.audio_bitrate || 0) > 0;
+        const area = (Number(item.width) || 0) * (Number(item.height) || 0);
+        const bitrate = Number(item.videoBitrate || item.video_bitrate || item.avgBitrate || 0);
+        const isMp4 = String(item.format || '').toLowerCase().includes('mp4') ||
+          urls[0].includes('.mp4');
+        const score =
+          (hasAudio ? 1e12 : 0) +
+          (isMp4 ? 1e11 : 0) +
+          codecScore * 1e10 +
+          Math.min(area, 4e7) * 100 +
+          Math.min(bitrate, 2e7);
+        variants.push({ urls, score });
+      }
+    }
+    variants.sort((a, b) => b.score - a.score);
+    return dedupeUrls(variants.flatMap((v) => v.urls)).slice(0, 12);
+  }
+
+  function xhsCover(note) {
+    const candidates = [
+      note.cover?.urlDefault,
+      note.cover?.url_default,
+      note.cover?.url,
+      note.imageList?.[0]?.urlDefault,
+      note.imageList?.[0]?.url_default,
+      note.imageList?.[0]?.url,
+      note.image_list?.[0]?.url_default,
+      note.image_list?.[0]?.url
+    ];
+    for (const c of candidates) {
+      const u = normalizeUrl(c);
+      if (u) return u;
+    }
+    return '';
+  }
+
+  function toXhsVideoObj(rawItem) {
+    if (!rawItem || typeof rawItem !== 'object') return null;
+    const note = rawItem.noteCard || rawItem.note_card || rawItem.note || rawItem;
+    if (!note || typeof note !== 'object' || !note.video) return null;
+    const id = note.noteId || note.note_id || note.id || rawItem.id;
+    if (!id || !/^[0-9a-f]{16,32}$/i.test(String(id))) return null;
+    const urls = xhsStreamUrls(note.video);
+    if (urls.length === 0) return null;
+    const title = (note.displayTitle || note.display_title || note.title || '').trim();
+    const desc = (note.desc || '').trim();
+    const durationRaw = Number(
+      note.video?.capa?.duration ?? note.video?.media?.duration ?? note.video?.duration
+    );
+    return {
+      id: String(id),
+      platform,
+      author:
+        note.user?.nickname ||
+        note.user?.nick_name ||
+        note.user?.name ||
+        'xiaohongshu_author',
+      desc: title && desc && title !== desc ? `${title} ${desc}` : title || desc,
+      cover: xhsCover(note),
+      createTime: toEpochSeconds(note.time ?? note.timestamp ?? note.createTime),
+      duration: Number.isFinite(durationRaw) && durationRaw > 0
+        ? Math.round(durationRaw > 10000 ? durationRaw / 1000 : durationRaw)
+        : null,
+      pageUrl: pageUrl(),
       url: urls[0],
       urls
     };
@@ -219,9 +327,9 @@
 
   function extractFromPayload(data) {
     if (!data || typeof data !== 'object') return [];
+    if (isXhs) return scanObject(data, null);
     const results = [];
     const list = [];
-
     if (Array.isArray(data.aweme_list)) list.push(...data.aweme_list);
     if (data.aweme_detail) list.push(data.aweme_detail);
     if (Array.isArray(data.itemList)) list.push(...data.itemList);
@@ -233,7 +341,6 @@
         else if ((entry?.aweme_id || entry?.awemeId || entry?.id) && entry?.video) list.push(entry);
       }
     }
-
     for (const item of list) {
       const v = toVideoObj(item);
       if (v) results.push(v);
@@ -243,111 +350,97 @@
 
   function emitVideos(videos) {
     if (!videos || videos.length === 0) return;
-    window.postMessage({ type: 'DY_DL_VIDEOS', videos }, '*');
+    const byId = new Map();
+    for (const v of videos) if (v?.id && v?.url) byId.set(v.id, v);
+    if (byId.size) post('YX_VIDEOS', { videos: Array.from(byId.values()).slice(0, 300) });
   }
 
-  function scanObjectForAweme(root, targetId, maxDepth = 7) {
+  function scanObject(root, targetId, maxDepth = 9) {
     const found = [];
+    const seenIds = new Set();
     const visited = new Set();
+    let budget = 8000;
+
+    function consider(obj) {
+      const v = isXhs ? toXhsVideoObj(obj) : toVideoObj(obj);
+      if (v && !seenIds.has(v.id) && (!targetId || v.id === String(targetId))) {
+        seenIds.add(v.id);
+        found.push(v);
+      }
+    }
 
     function walk(obj, depth) {
-      if (!obj || typeof obj !== 'object' || depth > maxDepth || visited.has(obj)) return;
+      if (!obj || typeof obj !== 'object' || depth > maxDepth || visited.has(obj) || budget-- <= 0) return;
       visited.add(obj);
-
-      if ((obj.aweme_id || obj.awemeId || obj.id) && obj.video) {
-        const v = toVideoObj(obj);
-        if (v && (!targetId || v.id === targetId)) {
-          found.push(v);
-        }
-      }
-
+      if (obj.video) consider(obj);
+      if (obj.noteCard || obj.note_card) consider(obj);
       if (Array.isArray(obj)) {
-        for (let i = 0; i < obj.length && i < 200; i++) {
-          walk(obj[i], depth + 1);
-        }
+        for (let i = 0; i < obj.length && i < 300; i++) walk(obj[i], depth + 1);
       } else {
         const keys = Object.keys(obj);
-        for (let i = 0; i < keys.length && i < 80; i++) {
+        for (let i = 0; i < keys.length && i < 120; i++) {
           const k = keys[i];
           if (k === 'return' || k === 'child' || k === 'sibling' || k === '_owner') continue;
           walk(obj[k], depth + 1);
         }
       }
     }
-
     walk(root, 0);
     return found;
   }
 
   function scanSSRData(targetId = null) {
     const found = [];
-
-    if (isTikTok) {
+    if (isXhs) {
       try {
-        const uniEl = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
-        if (uniEl && uniEl.textContent) {
-          const json = JSON.parse(uniEl.textContent);
-          found.push(...scanObjectForAweme(json, targetId, 9));
-        }
+        if (window.__INITIAL_STATE__) found.push(...scanObject(window.__INITIAL_STATE__, targetId, 10));
       } catch (_) {}
-
-      try {
-        const sigiEl = document.getElementById('SIGI_STATE');
-        if (sigiEl && sigiEl.textContent) {
-          const json = JSON.parse(sigiEl.textContent);
-          found.push(...scanObjectForAweme(json, targetId, 9));
-        }
-      } catch (_) {}
-
       return found;
     }
-
+    if (isTikTok) {
+      for (const id of ['__UNIVERSAL_DATA_FOR_REHYDRATION__', 'SIGI_STATE']) {
+        try {
+          const el = document.getElementById(id);
+          if (el?.textContent) found.push(...scanObject(JSON.parse(el.textContent), targetId, 9));
+        } catch (_) {}
+      }
+      return found;
+    }
     try {
       const renderEl = document.getElementById('RENDER_DATA');
-      if (renderEl && renderEl.textContent) {
-        const json = JSON.parse(decodeURIComponent(renderEl.textContent));
-        found.push(...scanObjectForAweme(json, targetId, 9));
+      if (renderEl?.textContent) {
+        found.push(...scanObject(JSON.parse(decodeURIComponent(renderEl.textContent)), targetId, 9));
       }
     } catch (_) {}
-
     try {
-      if (window._ROUTER_DATA) {
-        found.push(...scanObjectForAweme(window._ROUTER_DATA, targetId, 9));
-      }
+      if (window._ROUTER_DATA) found.push(...scanObject(window._ROUTER_DATA, targetId, 9));
     } catch (_) {}
-
     try {
       if (Array.isArray(self.__pace_f)) {
         for (const chunk of self.__pace_f) {
           if (Array.isArray(chunk) && typeof chunk[1] === 'string' && chunk[1].includes('aweme')) {
-            const text = chunk[1];
-            const jsonStart = text.indexOf('{');
-            if (jsonStart >= 0) {
-              try {
-                const parsed = JSON.parse(text.slice(jsonStart));
-                found.push(...scanObjectForAweme(parsed, targetId, 9));
-              } catch (_) {}
+            const start = chunk[1].indexOf('{');
+            if (start >= 0) {
+              try { found.push(...scanObject(JSON.parse(chunk[1].slice(start)), targetId, 9)); } catch (_) {}
             }
           }
         }
       }
     } catch (_) {}
-
     return found;
   }
 
-  function resolveFromReactFiberByElement(el, awemeId = null) {
+  function resolveFromReactFiberByElement(el, targetId = null) {
     if (!el) return null;
     const fiberKey = Object.keys(el).find(
       (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')
     );
     if (!fiberKey) return null;
-
     let fiber = el[fiberKey];
     for (let i = 0; i < 18 && fiber; i++) {
       const props = fiber.memoizedProps;
       if (props && typeof props === 'object') {
-        const hits = scanObjectForAweme(props, awemeId, 5);
+        const hits = scanObject(props, targetId, 6);
         if (hits.length > 0) return hits[0];
       }
       fiber = fiber.return;
@@ -355,44 +448,45 @@
     return null;
   }
 
-  function resolveFromReactFiber(awemeId) {
-    const link =
-      document.querySelector(`a[href*="/video/${awemeId}"]`) ||
-      document.querySelector(`a[href*="modal_id=${awemeId}"]`);
-    return resolveFromReactFiberByElement(link, awemeId);
+  function resolveFromReactFiber(targetId) {
+    const selectors = isXhs
+      ? [`a[href*="/explore/${targetId}"]`, `a[href*="/discovery/item/${targetId}"]`]
+      : [`a[href*="/video/${targetId}"]`, `a[href*="modal_id=${targetId}"]`];
+    for (const sel of selectors) {
+      const hit = resolveFromReactFiberByElement(document.querySelector(sel), targetId);
+      if (hit) return hit;
+    }
+    return null;
   }
 
   window.addEventListener('message', (event) => {
-    if (event.source !== window || event.data?.type !== 'DY_DL_RESOLVE') return;
+    if (event.source !== window || event.origin !== origin || event.data?.type !== 'YX_RESOLVE') return;
     const { awemeId, resolveId } = event.data;
-
     let video = null;
     if (resolveId) {
-      const targetEl = document.querySelector(`[data-dy-dl-resolve-id="${resolveId}"]`);
-      video = resolveFromReactFiberByElement(targetEl, awemeId || null);
+      const el = document.querySelector(`[data-yx-resolve-id="${resolveId}"]`);
+      video = resolveFromReactFiberByElement(el, awemeId || null);
     }
-    if (!video && awemeId) {
-      video = resolveFromReactFiber(awemeId);
+    if (!video && awemeId) video = resolveFromReactFiber(awemeId);
+    if (!video) {
+      const hits = scanSSRData(awemeId || null);
+      if (hits.length > 0) {
+        video = awemeId
+          ? hits[0]
+          : hits.find((v) => location.pathname.includes(v.id)) || (hits.length === 1 ? hits[0] : null);
+      }
     }
-    if (!video && awemeId) {
-      const ssrHits = scanSSRData(awemeId);
-      if (ssrHits.length > 0) video = ssrHits[0];
-    }
-
-    window.postMessage({
-      type: 'DY_DL_RESOLVED',
+    post('YX_RESOLVED', {
       awemeId: awemeId || null,
       resolveId: resolveId || null,
       video: video || null
-    }, '*');
+    });
   });
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      setTimeout(() => emitVideos(scanSSRData()), 600);
-    });
+    document.addEventListener('DOMContentLoaded', scanSSRSoon);
   } else {
-    setTimeout(() => emitVideos(scanSSRData()), 600);
+    scanSSRSoon();
   }
 
   const origFetch = window.fetch;
@@ -400,11 +494,11 @@
     const response = await origFetch.apply(this, args);
     try {
       const reqUrl = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
-      if (shouldCaptureRequest(reqUrl)) {
-        const clone = response.clone();
-        clone.json().then((json) => {
-          emitVideos(extractFromPayload(json));
-        }).catch(() => {});
+      const len = Number(response.headers?.get?.('content-length') || 0);
+      if (shouldCaptureRequest(reqUrl) && !(len > 8 * 1024 * 1024)) {
+        response.clone().json()
+          .then((json) => emitVideos(extractFromPayload(json)))
+          .catch(() => {});
       }
     } catch (_) {}
     return response;
@@ -412,21 +506,19 @@
 
   const origOpen = XMLHttpRequest.prototype.open;
   const origSend = XMLHttpRequest.prototype.send;
-
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-    this.__dyUrl = typeof url === 'string' ? url : '';
+    this.__yxUrl = typeof url === 'string' ? url : '';
     return origOpen.call(this, method, url, ...rest);
   };
-
   XMLHttpRequest.prototype.send = function (...args) {
     this.addEventListener('load', function () {
       try {
         if (
-          shouldCaptureRequest(this.__dyUrl) &&
-          (this.responseType === '' || this.responseType === 'text')
+          shouldCaptureRequest(this.__yxUrl) &&
+          (this.responseType === '' || this.responseType === 'text') &&
+          this.responseText.length < 8 * 1024 * 1024
         ) {
-          const json = JSON.parse(this.responseText);
-          emitVideos(extractFromPayload(json));
+          emitVideos(extractFromPayload(JSON.parse(this.responseText)));
         }
       } catch (_) {}
     });
