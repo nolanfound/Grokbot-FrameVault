@@ -161,6 +161,10 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     downloadNamesByUrl.delete(item.url);
     downloadNamesByUrl.delete(item.finalUrl);
     suggest({ filename: name, conflictAction: 'uniquify' });
+  } else {
+    // Must always call suggest, otherwise filename determination stalls
+    // and Chrome falls back to guessing from MIME type (.txt).
+    suggest();
   }
 });
 
@@ -414,6 +418,7 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
       throw new Error('直链返回的不是视频文件（可能已过期），请刷新页面后重试');
     }
   }
+  downloadNamesByUrl.set(downloadUrl, filename);
   try {
     const downloadId = await chrome.downloads.download({
       url: downloadUrl,
