@@ -6,7 +6,11 @@ const MAX_VIDEOS_PER_TAB = 500;
 const PLATFORM_HOSTS = {
   douyin: ['douyin.com'],
   tiktok: ['tiktok.com'],
-  xiaohongshu: ['xiaohongshu.com']
+  xiaohongshu: ['xiaohongshu.com'],
+  x: ['x.com', 'twitter.com'],
+  instagram: ['instagram.com'],
+  facebook: ['facebook.com'],
+  linkedin: ['linkedin.com']
 };
 // Only these CDN suffixes may ever be downloaded or previewed. This stops a
 // page script from spoofing a message and making the extension fetch an
@@ -16,9 +20,15 @@ const ALLOWED_MEDIA_SUFFIXES = [
   'bytevcloudapi.com', 'zjcdn.com', 'toutiaovod.com', 'douyin.com',
   'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'muscdn.com',
   'byteoversea.com', 'ibytedtos.com', 'tiktok.com',
-  'xhscdn.com', 'xhscdn.net', 'xiaohongshu.com'
+  'xhscdn.com', 'xhscdn.net', 'xiaohongshu.com',
+  'twimg.com', 'x.com', 'twitter.com',
+  'cdninstagram.com', 'fbcdn.net', 'instagram.com', 'facebook.com',
+  'licdn.com', 'linkedin.com'
 ];
-const PLATFORM_LABEL = { douyin: 'douyin', tiktok: 'tiktok', xiaohongshu: 'xiaohongshu' };
+const PLATFORM_LABEL = {
+  douyin: 'douyin', tiktok: 'tiktok', xiaohongshu: 'xiaohongshu',
+  x: 'x', instagram: 'instagram', facebook: 'facebook', linkedin: 'linkedin'
+};
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
@@ -54,8 +64,8 @@ function cleanPageUrl(value, platform) {
   if (typeof value !== 'string') return '';
   try {
     const u = new URL(value);
-    const hosts = { douyin: 'douyin.com', tiktok: 'tiktok.com', xiaohongshu: 'xiaohongshu.com' };
-    if (u.protocol !== 'https:' || !hostMatches(u.hostname, hosts[platform] || '')) return '';
+    const hosts = PLATFORM_HOSTS[platform] || [];
+    if (u.protocol !== 'https:' || !hosts.some((h) => hostMatches(u.hostname, h))) return '';
     return `${u.origin}${u.pathname}`;
   } catch (_) {
     return '';
