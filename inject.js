@@ -576,11 +576,11 @@
     if (byId.size) post('YX_VIDEOS', { videos: Array.from(byId.values()).slice(0, 300) });
   }
 
-  function scanObject(root, targetId, maxDepth = 9) {
+  function scanObject(root, targetId, maxDepth = 9, budgetLimit = 8000) {
     const found = [];
     const seenIds = new Set();
     const visited = new Set();
-    let budget = 8000;
+    let budget = budgetLimit;
 
     function consider(obj) {
       const v = isXhs ? toXhsVideoObj(obj) : isNewPlatform ? toNewPlatformVideoObj(obj) : toVideoObj(obj);
@@ -757,12 +757,45 @@
   function extractInitialState(html) {
     const marker = html.indexOf('__INITIAL_STATE__');
     if (marker < 0) return null;
-    const start = html.indexOf('{', marker);
     const end = html.indexOf('</script>', marker);
-    if (start < 0 || end < 0 || end <= start) return null;
-    let text = html.slice(start, end).trim();
+    if (end < 0) return null;
+    const segment = html.slice(marker, end);
+    // Form 2: window.__INITIAL_STATE__ = JSON.parse("{...escaped...}")
+    const parseAt = segment.indexOf('JSON.parse(');
+    if (parseAt >= 0) {
+      const quoted = segment.slice(parseAt + 'JSON.parse('.length).trim();
+      try {
+        const inner = JSON.parse(quoted.replace(/\);?\s*$/, ''));
+        if (typeof inner === 'string') return parseJsonLoose(inner);
+      } catch (_) {}
+    }
+    const start = segment.indexOf('{');
+    if (start < 0) return null;
+    let text = segment.slice(start).trim();
     if (text.endsWith(';')) text = text.slice(0, -1);
     return parseJsonLoose(text);
+  }
+
+  // Direct path lookup for Xiaohongshu detail state: the full state is
+  // huge and a generic scan can exhaust its budget before reaching the
+  // target note, so go straight to noteDetailMap[targetId].
+  function xhsDirectFromState(data, targetId) {
+    if (!data || !targetId) return null;
+    const maps = [
+      data.note?.noteDetailMap,
+      data.noteDetailMap,
+      data.note?.note_detail_map,
+      data.initialState?.note?.noteDetailMap
+    ];
+    for (const map of maps) {
+      const entry = map?.[targetId];
+      if (!entry) continue;
+      const v = toXhsVideoObj(entry.note || entry);
+      if (v) return v;
+      const hits = scanObject(entry, targetId, 8, 20000);
+      if (hits.length > 0) return hits[0];
+    }
+    return null;
   }
 
   function parseDetailHtml(html, targetId) {
@@ -785,8 +818,14 @@
         if (data) candidates.push(data);
       }
     }
+    if (isXhs) {
+      for (const data of candidates) {
+        const direct = xhsDirectFromState(data, targetId);
+        if (direct) return direct;
+      }
+    }
     for (const data of candidates) {
-      const hits = scanObject(data, targetId, 10);
+      const hits = scanObject(data, targetId, 12, 60000);
       if (hits.length > 0) return hits[0];
     }
     if (isNewPlatform && targetId) {
@@ -864,7 +903,7 @@
       try {
         const res = await origFetch(url, {
           credentials: 'include',
-          headers: { accept: 'text/html' }
+          headers: { accept: 'text/html', 'accept-language': 'zh-CN,zh;q=0.9' }
         });
         if (res.status === 403 || res.status === 429) {
           detailCooldownUntil = Date.now() + (isRiskyPlatform ? 2 * 60 : 30) * 60 * 1000;
