@@ -27,7 +27,8 @@
         "https://*.linkedin.com/*"
       ],
       "run_at": "document_start",
-      "world": "MAIN"
+      "world": "MAIN",
+      "all_frames": true
     },
     {
       "css": [
@@ -46,7 +47,8 @@
         "https://*.facebook.com/*",
         "https://*.linkedin.com/*"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ],
   "declarative_net_request": {
