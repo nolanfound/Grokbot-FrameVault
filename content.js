@@ -339,7 +339,9 @@
     const isXhsProfile = platform === 'xiaohongshu' && location.pathname.startsWith('/user/profile/');
     const isFb = platform === 'facebook';
     if (!isXhsProfile && !isFb) return;
-    const author = document.querySelector('.user-name, [class*="userName"], h1')?.textContent?.trim() ||
+    const author = (isFb
+      ? (document.title || '').replace(/\s*[|·-]\s*Facebook.*$/i, '').trim()
+      : document.querySelector('.user-name, [class*="userName"], h1')?.textContent?.trim()) ||
       (isFb ? 'facebook_author' : 'xiaohongshu_author');
     const found = [];
     const selector = isFb
