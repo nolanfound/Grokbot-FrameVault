@@ -593,6 +593,24 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     v?.detailUrl.includes('xsec_token=TOK123') && !v?.pageUrl.includes('xsec_token'));
 }
 
+
+// ---- Xiaohongshu originVideoKey + brace-walk state parsing ----
+{
+  const noteId = '65f0a1b2c3d4e5f60718293d';
+  const state = { note: { noteDetailMap: { [noteId]: { note: {
+    noteId, type: 'video', displayTitle: '含</script>标签的标题', time: 1767000000000,
+    user: { nickname: '作者辛' },
+    video: { consumer: { originVideoKey: 'stream/origin123.mp4' } }
+  } } } } };
+  const html = `<script>window.__INITIAL_STATE__=${JSON.stringify(state)}</script><script>var x=1;</script>`;
+  const { sandbox, messages, handlers } = loadInject({ hostname: 'www.xiaohongshu.com', pathname: '/user/profile/abc', detailHtml: html });
+  await handlers.message({ source: vm.runInContext('window', sandbox), origin: 'https://www.xiaohongshu.com',
+    data: { type: 'YX_RESOLVE', awemeId: noteId, resolveId: 'r_xhs_origin', detailUrl: `https://www.xiaohongshu.com/explore/${noteId}?xsec_token=TOK` } });
+  const v = messages.find((m) => m.type === 'YX_RESOLVED')?.video;
+  ok('detail resolve: xiaohongshu originVideoKey via brace-walk',
+    v?.url === 'https://sns-video-bd.xhscdn.com/stream/origin123.mp4');
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
