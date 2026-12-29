@@ -341,8 +341,15 @@ async function downloadCaption(video, videoFilename) {
     `下载时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`
   ].filter(Boolean);
   const text = lines.join('\n') + '\n';
-  const url = 'data:text/plain;charset=utf-8,' + encodeURIComponent(text);
   const filename = videoFilename.replace(/\.mp4$/, '.txt');
+  // Blob URL: data: URLs intermittently fail in chrome.downloads
+  // ("File wasn't available on site").
+  let url;
+  try {
+    url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  } catch (_) {
+    url = 'data:text/plain;charset=utf-8,' + encodeURIComponent(text);
+  }
   await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
 }
 
