@@ -365,10 +365,17 @@
     for (const link of document.querySelectorAll(linkSelector)) {
       const awemeId = extractIdFromHref(link.getAttribute('href'));
       if (!awemeId && platform !== 'facebook' && platform !== 'linkedin') continue;
-      const rect = link.getBoundingClientRect();
-      if (rect.width < 90 || rect.height < 90) continue;
       if (!looksLikeVideoCard(link)) continue;
-      attachButton(link, awemeId, link.href);
+      // Xiaohongshu profile cards: the link may be a small title link while
+      // the cover lives in the card container. Attach to the card and
+      // measure that instead.
+      const card = platform === 'xiaohongshu'
+        ? link.closest('section, [class*="note-item"], [class*="noteItem"]')
+        : null;
+      const target = card || link;
+      const rect = target.getBoundingClientRect();
+      if (rect.width < 90 || rect.height < 90) continue;
+      attachButton(target, awemeId, link.href);
     }
 
     for (const v of document.querySelectorAll('video')) {
