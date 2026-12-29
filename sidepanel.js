@@ -12,7 +12,7 @@ let batchRunning = false;
 
 const PLATFORM_NAME = {
   douyin: '抖音', tiktok: 'TikTok', xiaohongshu: '小红书',
-  x: 'X', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn'
+  instagram: 'Instagram', linkedin: 'LinkedIn'
 };
 
 const listEl = document.getElementById('video-list');
@@ -52,7 +52,7 @@ if (detailResolveRiskyCheckbox) {
     if (!detailResolveRiskyCheckbox.checked) return;
     const confirmed = window.confirm(
       '提醒：这个开关尽量不要开。\n\n' +
-      '开启后，影匣会在 X / Instagram / Facebook / LinkedIn 上自动请求视频详情来补直链。' +
+      '开启后，影匣会在 Instagram / LinkedIn 上自动请求视频详情来补直链。' +
       '这类自动请求有触发平台风控、甚至封号的风险，账号价值高的话损失会很大。\n\n' +
       '如果你确实要开，我们也做了防封号处理：随机限速（每条间隔 4–10 秒）、' +
       '10 分钟最多 10 条、遇到风控信号立即停止并冷却 2 小时。但这只能降低风险，不能保证不封号。\n\n' +
@@ -132,7 +132,7 @@ function renderList() {
     const empty = document.createElement('div');
     empty.className = 'empty';
     empty.textContent = videos.length === 0
-      ? '暂无捕获的视频。请打开抖音、TikTok、小红书、X、Instagram、Facebook 或 LinkedIn 网页版，浏览或播放视频后这里会出现列表。'
+      ? '暂无捕获的视频。请打开抖音、TikTok、小红书、Instagram 或 LinkedIn 网页版，浏览或播放视频后这里会出现列表。'
       : '没有匹配搜索的视频。';
     listEl.appendChild(empty);
     updateBatchButton();
