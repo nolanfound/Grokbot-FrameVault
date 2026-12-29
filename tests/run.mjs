@@ -359,6 +359,115 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   ok('background: platform mismatch with tab rejected', wrongPlatform.ok === false);
 }
 
+
+// ---- X GraphQL payload ----
+{
+  const payload = { data: { tweetResult: { result: {
+    rest_id: '1800000000000000001',
+    core: { user_results: { result: { legacy: { name: 'Creator X', screen_name: 'creatorx' } } } },
+    legacy: {
+      id_str: '1800000000000000001', full_text: 'x test video',
+      created_at: 'Mon Dec 29 10:00:00 +0000 2026',
+      extended_entities: { media: [{
+        type: 'video', media_url_https: 'https://pbs.twimg.com/media/cover.jpg',
+        video_info: { duration_millis: 21000, variants: [
+          { content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/pl.m3u8' },
+          { content_type: 'video/mp4', bitrate: 832000, url: 'https://video.twimg.com/low.mp4' },
+          { content_type: 'video/mp4', bitrate: 2176000, url: 'https://video.twimg.com/high.mp4' }
+        ] }
+      }] }
+    }
+  } } } };
+  const { sandbox, messages } = loadInject({ hostname: 'x.com', pathname: '/home', fetchPayload: payload });
+  await sandbox.fetch('https://x.com/i/api/graphql/abc/HomeTimeline');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('x: captured highest-bitrate mp4, m3u8 skipped',
+    v?.url === 'https://video.twimg.com/high.mp4' && v.platform === 'x');
+  ok('x: author/desc/pageUrl/duration',
+    v.author === 'Creator X' && v.desc === 'x test video' &&
+    v.pageUrl === 'https://x.com/creatorx/status/1800000000000000001' && v.duration === 21);
+}
+
+// ---- Instagram media payload ----
+{
+  const payload = { items: [{
+    code: 'Cabc123_-XY', media_type: 2, taken_at: 1767000000,
+    user: { username: 'creator.ig' },
+    caption: { text: 'ig reel test' },
+    video_duration: 14.6,
+    image_versions2: { candidates: [{ url: 'https://scontent.cdninstagram.com/cover.jpg', width: 720, height: 1280 }] },
+    video_versions: [
+      { url: 'https://scontent.cdninstagram.com/small.mp4', width: 360, height: 640 },
+      { url: 'https://scontent.cdninstagram.com/large.mp4', width: 720, height: 1280 }
+    ]
+  }] };
+  const { sandbox, messages } = loadInject({ hostname: 'www.instagram.com', pathname: '/reels/', fetchPayload: payload });
+  await sandbox.fetch('https://www.instagram.com/api/v1/clips/home/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('instagram: captured largest video_version',
+    v?.url === 'https://scontent.cdninstagram.com/large.mp4' && v.platform === 'instagram');
+  ok('instagram: id/author/desc/cover',
+    v.id === 'Cabc123_-XY' && v.author === 'creator.ig' &&
+    v.desc === 'ig reel test' && v.cover.includes('cdninstagram.com'));
+}
+
+// ---- Facebook graphql payload (progressive MP4 only, DASH ignored) ----
+{
+  const payload = { data: { video: {
+    id: '1234567890123456',
+    playable_url_quality_hd: 'https://video.xx.fbcdn.net/hd.mp4?oh=abc',
+    playable_url: 'https://video.xx.fbcdn.net/sd.mp4?oh=def',
+    dash_manifest: '<MPD>split audio/video</MPD>',
+    playable_duration_in_ms: 33000,
+    owner: { name: 'Creator FB' },
+    message: { text: 'fb video test' },
+    image: { uri: 'https://scontent.xx.fbcdn.net/cover.jpg' },
+    permalink_url: 'https://www.facebook.com/watch/?v=1234567890123456'
+  } } };
+  const { sandbox, messages } = loadInject({ hostname: 'www.facebook.com', pathname: '/watch', fetchPayload: payload });
+  await sandbox.fetch('https://www.facebook.com/api/graphql/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('facebook: captured HD progressive mp4',
+    v?.url === 'https://video.xx.fbcdn.net/hd.mp4?oh=abc' && v.platform === 'facebook');
+  ok('facebook: author/desc/duration',
+    v.author === 'Creator FB' && v.desc === 'fb video test' && v.duration === 33);
+}
+{
+  // DASH-only object must not be captured.
+  const payload = { data: { video: {
+    id: '999', dash_manifest: '<MPD/>', video_dash_manifest: '<MPD/>'
+  } } };
+  const { sandbox, messages } = loadInject({ hostname: 'www.facebook.com', pathname: '/watch', fetchPayload: payload });
+  await sandbox.fetch('https://www.facebook.com/api/graphql/');
+  await tick();
+  ok('facebook: DASH-only skipped', !messages.some((m) => m.type === 'YX_VIDEOS'));
+}
+
+// ---- LinkedIn voyager payload ----
+{
+  const payload = { elements: [{
+    entityUrn: 'urn:li:activity:7300000000000000009',
+    actor: { name: { text: 'Creator LI' } },
+    commentary: { text: 'linkedin video test' },
+    videoPlayMetadata: { progressiveStreams: [
+      { bitRate: 800000, streamingLocations: [{ url: 'https://dms.licdn.com/playlist/vid/low.mp4?e=1' }] },
+      { bitRate: 2400000, streamingLocations: [{ url: 'https://dms.licdn.com/playlist/vid/high.mp4?e=2' }] }
+    ] }
+  }] };
+  const { sandbox, messages } = loadInject({ hostname: 'www.linkedin.com', pathname: '/feed/', fetchPayload: payload });
+  await sandbox.fetch('https://www.linkedin.com/voyager/api/feed/updates');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('linkedin: captured highest-bitrate progressive mp4',
+    v?.url === 'https://dms.licdn.com/playlist/vid/high.mp4?e=2' && v.platform === 'linkedin');
+  ok('linkedin: activity id/author/pageUrl',
+    v.id === '7300000000000000009' && v.author === 'Creator LI' &&
+    v.pageUrl === 'https://www.linkedin.com/feed/update/urn:li:activity:7300000000000000009/');
+}
+
 // ---- Detail-page auto-resolve (card click without opening the video) ----
 {
   const detail = {
