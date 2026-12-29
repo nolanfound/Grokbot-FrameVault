@@ -1,0 +1,380 @@
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const src = root;
+const injectCode = fs.readFileSync(path.join(src, 'inject.js'), 'utf8');
+const backgroundCode = fs.readFileSync(path.join(src, 'background.js'), 'utf8');
+
+let passed = 0;
+function ok(name, cond) {
+  assert.ok(cond, name);
+  passed++;
+  console.log(`ok - ${name}`);
+}
+
+function loadInject({ hostname, pathname = '/', initialState = null, fetchPayload = null }) {
+  const messages = [];
+  const handlers = {};
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    URL,
+    location: {
+      hostname,
+      pathname,
+      search: '',
+      href: `https://${hostname}${pathname}`,
+      origin: `https://${hostname}`
+    },
+    history: { pushState() {}, replaceState() {} },
+    document: {
+      readyState: 'complete',
+      title: 'test',
+      getElementById: () => null,
+      querySelector: () => null,
+      addEventListener() {}
+    },
+    XMLHttpRequest: class {
+      open() {}
+      send() {}
+      addEventListener() {}
+    },
+    fetch: async () => ({
+      headers: { get: () => 'application/json' },
+      clone() {
+        return { json: async () => fetchPayload };
+      }
+    }),
+    postMessage(msg) { messages.push(msg); },
+    addEventListener(type, fn) { handlers[type] = fn; }
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  if (initialState) sandbox.__INITIAL_STATE__ = initialState;
+  vm.createContext(sandbox);
+  vm.runInContext(injectCode, sandbox);
+  return { sandbox, messages, handlers };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 30));
+
+// ---- Douyin feed payload ----
+{
+  const payload = {
+    aweme_list: [{
+      aweme_id: '7300000000000000001',
+      desc: '测试抖音视频',
+      create_time: 1767000000,
+      author: { nickname: '作者甲' },
+      video: {
+        duration: 31000,
+        cover: { url_list: ['https://p3.douyinpic.com/cover.jpg'] },
+        bit_rate: [
+          { bit_rate: 800000, play_addr: { url_list: ['https://v3.douyinvod.com/low.mp4'] } },
+          { bit_rate: 2400000, play_addr: { url_list: ['https://v3.douyinvod.com/high.mp4'] } }
+        ],
+        play_addr: { url_list: ['https://www.douyin.com/aweme/v1/play/?video_id=x'] }
+      }
+    }]
+  };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.douyin.com', pathname: '/jingxuan', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.douyin.com/aweme/v1/web/aweme/post/?sec_user_id=x');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('douyin: captured', Boolean(v));
+  ok('douyin: highest bitrate first', v.url === 'https://v3.douyinvod.com/high.mp4');
+  ok('douyin: platform/author/duration', v.platform === 'douyin' && v.author === '作者甲' && v.duration === 31);
+}
+
+// ---- TikTok item list ----
+{
+  const payload = {
+    itemList: [{
+      id: '7300000000000000002',
+      desc: 'tiktok test',
+      createTime: 1767000000,
+      author: { nickname: 'creator', uniqueId: 'creator1' },
+      video: {
+        duration: 15,
+        cover: 'https://p16.tiktokcdn.com/cover.jpg',
+        bitrateInfo: [{
+          Bitrate: 1500000,
+          PlayAddr: { UrlList: ['https://v16.tiktokcdn.com/video.mp4'] }
+        }],
+        playAddr: 'https://v16.tiktokcdn.com/video.mp4'
+      }
+    }]
+  };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.tiktok.com', pathname: '/@creator1', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.tiktok.com/api/post/item_list/?secUid=x');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('tiktok: captured', Boolean(v));
+  ok('tiktok: url + platform', v.url.includes('tiktokcdn.com') && v.platform === 'tiktok');
+}
+
+// ---- Xiaohongshu detail state, dynamic stream keys ----
+{
+  const noteId = '65a1b2c3d4e5f60718293a4b';
+  const initialState = {
+    note: {
+      noteDetailMap: {
+        [noteId]: {
+          note: {
+            noteId,
+            type: 'video',
+            title: '小红书测试笔记',
+            desc: '描述',
+            time: 1767000000000,
+            user: { nickname: '博主乙' },
+            imageList: [{ urlDefault: 'https://sns-img-qc.xhscdn.com/cover.jpg' }],
+            video: {
+              capa: { duration: 42000 },
+              media: {
+                stream: {
+                  EF5: [{
+                    masterUrl: 'http://sns-video-hw.xhscdn.com/stream/110/258/hevc.mp4',
+                    backupUrls: [],
+                    width: 1080, height: 1920, format: 'mp4',
+                    videoCodec: 'h265', audioChannels: 2, videoBitrate: 3000000
+                  }],
+                  EF4: [{
+                    masterUrl: 'http://sns-video-bd.xhscdn.com/stream/110/258/avc.mp4',
+                    backupUrls: ['http://sns-video-qc.xhscdn.com/stream/110/258/avc.mp4?sign=x'],
+                    width: 720, height: 1280, format: 'mp4',
+                    videoCodec: 'h264', audioChannels: 2, videoBitrate: 1500000
+                  }]
+                }
+              }
+            }
+          }
+        },
+        imageNote: {
+          note: {
+            noteId: '65a1b2c3d4e5f60718293a4c',
+            type: 'normal',
+            title: '图文笔记',
+            user: { nickname: '博主丙' },
+            imageList: [{ urlDefault: 'https://sns-img-qc.xhscdn.com/a.jpg' }]
+          }
+        }
+      }
+    }
+  };
+  const { sandbox, messages, handlers } = loadInject({
+    hostname: 'www.xiaohongshu.com',
+    pathname: `/explore/${noteId}`,
+    initialState
+  });
+  handlers.message({
+    source: vm.runInContext('window', sandbox),
+    origin: 'https://www.xiaohongshu.com',
+    data: { type: 'YX_RESOLVE', awemeId: noteId, resolveId: 'r_1' }
+  });
+  const resolved = messages.find((m) => m.type === 'YX_RESOLVED')?.video;
+  ok('xiaohongshu: resolved from initial state', Boolean(resolved));
+  ok('xiaohongshu: h264 preferred over h265', resolved.url.includes('avc.mp4'));
+  ok('xiaohongshu: http upgraded to https', resolved.url.startsWith('https://'));
+  ok('xiaohongshu: backup url kept', resolved.urls.length === 3);
+  ok('xiaohongshu: author/title/duration', resolved.author === '博主乙' && resolved.desc.includes('小红书测试笔记') && resolved.duration === 42);
+  ok('xiaohongshu: platform tag', resolved.platform === 'xiaohongshu');
+}
+
+// ---- Xiaohongshu feed API note_card ----
+{
+  const payload = {
+    data: {
+      items: [{
+        id: '65a1b2c3d4e5f60718293a4d',
+        model_type: 'note',
+        note_card: {
+          note_id: '65a1b2c3d4e5f60718293a4d',
+          type: 'video',
+          display_title: '信息流视频',
+          user: { nickname: '博主丁' },
+          cover: { url_default: 'https://sns-img-qc.xhscdn.com/c.jpg' },
+          video: {
+            media: {
+              stream: {
+                h264: [{
+                  masterUrl: 'https://sns-video-al.xhscdn.com/stream/feed.mp4',
+                  width: 720, height: 960, format: 'mp4', audioChannels: 1
+                }]
+              }
+            }
+          }
+        }
+      }]
+    }
+  };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.xiaohongshu.com', pathname: '/explore', fetchPayload: payload
+  });
+  await sandbox.fetch('https://edith.xiaohongshu.com/api/sns/web/v1/homefeed');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('xiaohongshu feed: note_card captured', Boolean(v) && v.author === '博主丁');
+}
+
+// ---- Background: spoofed URLs rejected, valid download named ----
+{
+  const listeners = {};
+  const downloads = [];
+  const sessionStore = {};
+  const localStore = {};
+  const chrome = {
+    runtime: {
+      id: 'test-extension',
+      onMessage: { addListener(fn) { listeners.message = fn; } },
+      sendMessage: async () => {}
+    },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    downloads: {
+      onDeterminingFilename: { addListener(fn) { listeners.filename = fn; } },
+      download: async (opts) => { downloads.push(opts); return 1; }
+    },
+    storage: {
+      local: {
+        get: async (key) => {
+          const settings = { downloadDir: '影匣/{platform}/{author}', saveAs: false, coverWithVideo: true, captionWithVideo: true };
+          if (Array.isArray(key)) return settings;
+          return { [key]: localStore[key] };
+        },
+        set: async (obj) => Object.assign(localStore, obj),
+        remove: async (key) => { delete localStore[key]; }
+      },
+      session: {
+        get: async () => sessionStore,
+        set: async (obj) => Object.assign(sessionStore, obj)
+      }
+    },
+    tabs: {
+      onRemoved: { addListener() {} },
+      onUpdated: { addListener() {} }
+    }
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, URL, chrome, AbortController,
+    fetch: async (url) => ({
+      ok: true,
+      url,
+      headers: { get: () => 'video/mp4' }
+    })
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(backgroundCode, sandbox);
+
+  const sender = { tab: { id: 7, url: 'https://www.xiaohongshu.com/explore/abc' } };
+  const call = (msg, from = sender) =>
+    new Promise((resolve) => listeners.message(msg, from, resolve));
+
+  const spoof = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '65a1b2c3d4e5f60718293a4b', platform: 'xiaohongshu',
+      author: 'x', url: 'https://evil.example.com/payload.mp4',
+      urls: ['https://evil.example.com/payload.mp4']
+    }
+  });
+  ok('background: arbitrary URL rejected', spoof.ok === false && downloads.length === 0);
+
+  const good = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '65a1b2c3d4e5f60718293a4b', platform: 'xiaohongshu',
+      author: '博主/乙', createTime: 1767000000,
+      url: 'https://sns-video-bd.xhscdn.com/stream/a.mp4',
+      urls: ['https://sns-video-bd.xhscdn.com/stream/a.mp4'],
+      cover: 'https://sns-img-qc.xhscdn.com/cover.jpg',
+      desc: '充气桨板测评 #SUP',
+      pageUrl: 'https://www.xiaohongshu.com/explore/65a1b2c3d4e5f60718293a4b?xsec_token=secret'
+    }
+  });
+  await tick();
+  ok('background: valid xhs download starts', good.ok === true && downloads.length === 3);
+  const captionDl = downloads.find((d) => d.filename.endsWith('.txt'));
+  const coverDl = downloads.find((d) => d.filename.endsWith('_cover.jpg'));
+  ok('background: cover downloaded alongside with paired name',
+    coverDl && coverDl.filename === downloads[0].filename.replace(/\.mp4$/, '_cover.jpg'));
+  ok('background: caption txt paired name',
+    captionDl && captionDl.filename === downloads[0].filename.replace(/\.mp4$/, '.txt'));
+  const captionText = captionDl ? decodeURIComponent(captionDl.url.split(',')[1]) : '';
+  ok('background: caption contains desc and clean link',
+    captionText.includes('充气桨板测评') &&
+    captionText.includes('https://www.xiaohongshu.com/explore/65a1b2c3d4e5f60718293a4b') &&
+    !captionText.includes('xsec_token'));
+  const hist = await call({ type: 'GET_DOWNLOADED' });
+  ok('background: download recorded in history',
+    hist.ok === true && hist.keys.includes('xiaohongshu:65a1b2c3d4e5f60718293a4b'));
+  const histList = await call({ type: 'GET_HISTORY' });
+  const entry = histList.entries?.[0];
+  ok('background: history entry has cover/author/filename for the history view',
+    entry && entry.cover.includes('xhscdn.com') && entry.author === '博主/乙' &&
+    entry.filename.endsWith('.mp4') && entry.pageUrl.includes('/explore/'));
+  ok(
+    'background: filename has platform/author/date',
+    /^影匣\/xiaohongshu\/博主_乙\/xiaohongshu_博主_乙_\d{6}_[a-z0-9]{6}\.mp4$/.test(downloads[0].filename)
+  );
+
+  const cover = await call({
+    type: 'DOWNLOAD_COVER',
+    video: {
+      id: '65a1b2c3d4e5f60718293a4b', platform: 'xiaohongshu',
+      author: '博主乙', createTime: 1767000000,
+      url: 'https://sns-video-bd.xhscdn.com/stream/a.mp4',
+      urls: ['https://sns-video-bd.xhscdn.com/stream/a.mp4'],
+      cover: 'https://sns-img-qc.xhscdn.com/cover.webp?sign=x'
+    }
+  });
+  ok('background: cover download starts', cover.ok === true && downloads.length === 4);
+  ok(
+    'background: cover filename',
+    /^影匣\/xiaohongshu\/博主乙\/xiaohongshu_博主乙_\d{6}_[a-z0-9]{6}_cover\.webp$/.test(downloads[3].filename)
+  );
+
+  const wrongPlatform = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '123', platform: 'douyin', author: 'x',
+      url: 'https://v3.douyinvod.com/a.mp4', urls: ['https://v3.douyinvod.com/a.mp4']
+    }
+  });
+  ok('background: platform mismatch with tab rejected', wrongPlatform.ok === false);
+}
+
+// ---- Manifest / package sanity ----
+{
+  const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
+  ok('manifest: MV3 + version', manifest.manifest_version === 3 && manifest.version === '2.0.0');
+  ok('manifest: no all_urls', !JSON.stringify(manifest).includes('<all_urls>'));
+  ok('manifest: no activeTab', !manifest.permissions.includes('activeTab'));
+  const files = [
+    'background.js', 'inject.js', 'content.js', 'content.css',
+    'sidepanel.html', 'sidepanel.js', 'sidepanel.css', 'rules.json',
+    'icons/icon16.png', 'icons/icon32.png', 'icons/icon48.png', 'icons/icon128.png',
+    '_locales/zh_CN/messages.json', '_locales/en/messages.json'
+  ];
+  ok('package: all files present', files.every((f) => fs.existsSync(path.join(src, f))));
+  const rules = JSON.parse(fs.readFileSync(path.join(src, 'rules.json'), 'utf8'));
+  ok('rules: unique ids', new Set(rules.map((r) => r.id)).size === rules.length);
+  ok('rules: xiaohongshu referer present',
+    rules.some((r) => r.condition.urlFilter === 'xhscdn.com' &&
+      r.action.requestHeaders[0].value === 'https://www.xiaohongshu.com/'));
+  const allCode = ['inject.js', 'content.js', 'background.js', 'sidepanel.js']
+    .map((f) => fs.readFileSync(path.join(src, f), 'utf8')).join('\n');
+  ok('code: no eval / remote script', !/\beval\s*\(|new Function/.test(allCode));
+  ok('code: no api key / backend', !/api\.tikhub|socialdata|api[_-]?key/i.test(allCode));
+}
+
+console.log(`\n${passed} tests passed`);
