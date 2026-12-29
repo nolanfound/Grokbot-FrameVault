@@ -732,6 +732,7 @@
   let detailCooldownUntil = 0;
   let detailConsecutiveFailures = 0;
   let detailLastError = null;
+  let detailDebug = '';
 
   function parseJsonLoose(text) {
     if (!text) return null;
@@ -910,6 +911,7 @@
           detailLastError = 'risk';
           return null;
         }
+        detailDebug = `status=${res.status}`;
         if (!res.ok) {
           detailConsecutiveFailures++;
           if (detailConsecutiveFailures >= 3) {
@@ -919,6 +921,12 @@
           return null;
         }
         const html = await res.text();
+        detailDebug += ` len=${html ? html.length : 0}` +
+          ` render=${html.includes('RENDER_DATA')}` +
+          ` initial=${html.includes('__INITIAL_STATE__')}` +
+          ` noteMap=${html.includes('noteDetailMap')}` +
+          ` aweme=${html.includes('aweme_detail') || html.includes('aweme_id')}` +
+          ` final=${(res.url || '').slice(0, 60)}`;
         if (!html || html.length > 6 * 1024 * 1024) return null;
         if (/captcha|verifycenter|安全验证|人机验证/.test(html.slice(0, 200000))) {
           detailCooldownUntil = Date.now() + (isRiskyPlatform ? 2 * 60 : 30) * 60 * 1000;
@@ -977,7 +985,7 @@
       awemeId: awemeId || null,
       resolveId: resolveId || null,
       video: video || null,
-      error: video ? null : detailLastError
+      error: video ? null : (detailLastError || (detailDebug ? `debug:${detailDebug}` : null))
     });
   });
 
