@@ -17,23 +17,24 @@ Goal: support as many video platforms as practical while staying small.
 
 - v1.1.0：抖音 + TikTok（初始版）
 - v2.0.0：抖音 + TikTok + 小红书；改名「影匣」；权限收窄；下载地址白名单校验
-- v2.1（下一批）：Instagram + Facebook + X
-  - Instagram：Reels / 帖子视频，`video_versions`，CDN 为 cdninstagram / fbcdn
-  - Facebook：视频帖子，注意 DASH 音视频分轨的情况，只处理可直接保存的 MP4
-  - X：`video.twimg.com` 的 MP4 variants，避开 m3u8 分片
-  - 三个平台都需要在登录态下实测后才发布
+- v2.1（未发布）：详情页自动补直链 + 防风控节奏；新增 X + Instagram + Facebook + LinkedIn
+  - X：GraphQL `video_info.variants` 里最高码率 MP4，CDN 为 video.twimg.com，避开 m3u8 分片
+  - Instagram：Reels / 帖子视频，`video_versions` 最大尺寸，CDN 为 cdninstagram / fbcdn；详情页可能撞登录墙，失败时降级提示
+  - Facebook：`playable_url` / `browser_native_hd_url` 等可直接保存的 MP4；DASH 音视频分轨不处理，无渐进式 MP4 时跳过
+  - LinkedIn：`progressiveStreams` 的 dms.licdn.com MP4；无 activity id 时用直链路径哈希作 id，稳定性有限
+  - 四个新平台都需要在登录态下实测后才发布（当前仅合成样本测试通过）
 - 之后候选：Bilibili、快手、微博、Pinterest、Reddit（按用户需求排序）
 
 ## 明确不做 / Out of scope
 
-- YouTube：Chrome Web Store 政策禁止协助下载 YouTube 视频。
+- YouTube：Chrome Web Store 政策禁止协助下载 YouTube 视频，明确不支持、不会加入。
 - 付费墙、登录墙、DRM 加密内容：不绕过。
 - 长尾网站：以后考虑“用户点击时临时授权当前网站”的通用检测模式，
   不预先申请全网权限。
 
 ## Parked (2026-12-29)
 
-- Batch image download from arbitrary websites (not the three video
+- Batch image download from arbitrary websites (not the supported video
   platforms): user confirmed this is a separate-extension idea, not part of
   YingXia, because it needs broad host access. Parked for now; revisit only
   when the user asks.
