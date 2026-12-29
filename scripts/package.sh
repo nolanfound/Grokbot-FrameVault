@@ -12,7 +12,6 @@ rm -f "$OUT"
 zip -r "$OUT" \
   manifest.json background.js inject.js content.js content.css \
   sidepanel.html sidepanel.js sidepanel.css rules.json \
-  offscreen.html offscreen.js \
   icons _locales \
   -x "*/.DS_Store" > /dev/null
 echo "built $OUT"
