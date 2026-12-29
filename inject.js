@@ -36,7 +36,10 @@
       document.querySelectorAll('video').forEach((el) => {
         try {
           const v = resolveFromReactFiberByElement(el, null);
-          if (v) found.push(v);
+          if (v) {
+            if (!v.cover && el.poster) v.cover = el.poster;
+            found.push(v);
+          }
         } catch (_) {}
       });
       if (found.length) emitVideos(found);
