@@ -385,7 +385,9 @@
         ? link.closest('section, [class*="note-item"], [class*="noteItem"]')
         : platform === 'tiktok' || platform === 'douyin'
           ? link.closest('[data-e2e*="item"], [class*="ItemContainer"], [class*="item-container"], li')
-          : null;
+          : platform === 'instagram'
+            ? link.closest('article, [role="article"]') || link.parentElement
+            : null;
       const target = card || link;
       const rect = target.getBoundingClientRect();
       if (rect.width < 90 || rect.height < 90) continue;
