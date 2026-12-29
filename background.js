@@ -263,7 +263,7 @@ async function pickWorkingUrl(video) {
         signal: controller.signal
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (res.ok && !ct.includes('text/html') && isAllowedMediaUrl(res.url || u)) {
+      if (res.ok && !ct.startsWith('text/') && isAllowedMediaUrl(res.url || u)) {
         return res.url || u;
       }
     } catch (_) {
@@ -370,7 +370,7 @@ async function ensureOffscreen() {
 async function fetchBlobUrl(url) {
   await ensureOffscreen();
   const res = await chrome.runtime.sendMessage({ type: 'YX_FETCH_BLOB', url }).catch(() => null);
-  return res?.ok ? res.blobUrl : null;
+  return res?.ok ? res : null;
 }
 
 // downloads.download resolves even on HTTP errors; completion only
@@ -404,7 +404,15 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
   // chrome.downloads; fetch to a Blob first, then save the Blob.
   let downloadUrl = workingUrl;
   if (video.platform === 'facebook' || video.platform === 'instagram') {
-    downloadUrl = (await fetchBlobUrl(workingUrl)) || workingUrl;
+    let lastInfo = null;
+    downloadUrl = null;
+    for (const candidate of [workingUrl, ...video.urls.filter((u) => u !== workingUrl)]) {
+      const got = await fetchBlobUrl(candidate);
+      if (got) { downloadUrl = got.blobUrl; break; }
+    }
+    if (!downloadUrl) {
+      throw new Error('直链返回的不是视频文件（可能已过期），请刷新页面后重试');
+    }
   }
   try {
     const downloadId = await chrome.downloads.download({
