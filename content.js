@@ -93,7 +93,9 @@
     if (event.data?.type !== 'YX_VIDEOS') return;
     const added = [];
     for (const v of event.data.videos || []) {
-      if (!v?.id || !v?.url) continue;
+      if (!v?.id || (!v?.url && !v?.needsResolve)) continue;
+      const prev = capturedMap.get(v.id);
+      if (prev?.url && v.needsResolve) continue;
       capturedMap.set(v.id, v);
       added.push(v);
     }
@@ -395,6 +397,12 @@
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === 'GET_PAGE_VIDEOS') {
       sendResponse({ videos: Array.from(capturedMap.values()) });
+      return true;
+    }
+    if (msg?.type === 'RESOLVE_VIDEO') {
+      resolveVideoOnDemand(null, msg.id || null, msg.detailUrl || null)
+        .then((video) => sendResponse({ video: video || null, error: resolveVideoOnDemand.lastError || null }))
+        .catch(() => sendResponse({ video: null }));
       return true;
     }
     if (msg?.type === 'SCROLL_LOAD_MORE') {
