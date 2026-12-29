@@ -527,10 +527,30 @@
         if (typeof loc?.url === 'string') found.push(loc.url);
       }
     }
+    // Current player: React props playerParams.playlist[].sources[]
+    const playlists = [
+      ...(Array.isArray(obj.playerParams?.playlist) ? obj.playerParams.playlist : []),
+      ...(Array.isArray(obj.playlist) ? obj.playlist : [])
+    ];
+    const sources = [];
+    for (const item of playlists) {
+      if (Array.isArray(item?.sources)) sources.push(...item.sources);
+    }
+    if (Array.isArray(obj.sources)) sources.push(...obj.sources);
+    const heightOf = (s) => {
+      const m = String(s?.src || s?.url || '').match(/mp4-(\d+)p/);
+      return Number(s?.height || s?.bitrate || s?.bitRate || (m ? m[1] : 0)) || 0;
+    };
+    sources.sort((a, b) => heightOf(b) - heightOf(a));
+    for (const s of sources) {
+      const u = s?.src || s?.url;
+      if (typeof u === 'string') found.push(u);
+    }
     return dedupeUrls(found).filter((u) => {
       try {
         const parsed = new URL(u);
-        return parsed.hostname.endsWith('licdn.com') && parsed.pathname.includes('.mp4');
+        return parsed.hostname.endsWith('licdn.com') &&
+          (parsed.pathname.includes('.mp4') || parsed.pathname.includes('mp4-'));
       } catch (_) { return false; }
     });
   }
@@ -637,7 +657,7 @@
         obj.browser_native_hd_url || obj.browser_native_sd_url ||
         obj.hd_src || obj.sd_src || obj.progressive_urls ||
         obj.videoDeliveryResponseFragment ||
-        obj.progressiveStreams || obj.streamingLocations ||
+        obj.progressiveStreams || obj.streamingLocations || obj.playerParams ||
         obj.videoPlayMetadata || obj.legacy?.extended_entities ||
         obj.extended_entities || obj.media?.video_versions
       )) consider(obj);
