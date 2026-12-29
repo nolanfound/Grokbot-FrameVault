@@ -353,6 +353,45 @@ async function downloadCaption(video, videoFilename) {
   await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
 }
 
+
+let offscreenCreating = null;
+async function ensureOffscreen() {
+  if (await chrome.offscreen.hasDocument().catch(() => false)) return;
+  if (!offscreenCreating) {
+    offscreenCreating = chrome.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['BLOBS'],
+      justification: 'Fetch video bytes and create a blob URL for download'
+    }).catch(() => {}).finally(() => { offscreenCreating = null; });
+  }
+  await offscreenCreating;
+}
+
+async function fetchBlobUrl(url) {
+  await ensureOffscreen();
+  const res = await chrome.runtime.sendMessage({ type: 'YX_FETCH_BLOB', url }).catch(() => null);
+  return res?.ok ? res.blobUrl : null;
+}
+
+// downloads.download resolves even on HTTP errors; completion only
+// shows up in onChanged. Wait for the real outcome.
+function waitDownloadDone(downloadId, timeoutMs = 10 * 60 * 1000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { cleanup(); resolve(false); }, timeoutMs);
+    const cleanup = () => { clearTimeout(timer); chrome.downloads.onChanged.removeListener(listener); };
+    const listener = (delta) => {
+      if (delta.id !== downloadId) return;
+      if (delta.state?.current === 'complete') { cleanup(); resolve(true); }
+      else if (delta.state?.current === 'interrupted') { cleanup(); resolve(false); }
+    };
+    chrome.downloads.onChanged.addListener(listener);
+    chrome.downloads.search({ id: downloadId }).then(([item]) => {
+      if (item?.state === 'complete') { cleanup(); resolve(true); }
+      else if (item?.state === 'interrupted') { cleanup(); resolve(false); }
+    }).catch(() => {});
+  });
+}
+
 async function downloadVideo(rawVideo, expectedPlatform = null) {
   const video = sanitizeVideo(rawVideo, expectedPlatform);
   if (!video) throw new Error('无法识别的视频地址');
@@ -365,13 +404,7 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
   // chrome.downloads; fetch to a Blob first, then save the Blob.
   let downloadUrl = workingUrl;
   if (video.platform === 'facebook' || video.platform === 'instagram') {
-    try {
-      const res = await fetch(workingUrl, { credentials: 'include' });
-      if (res.ok) {
-        const blob = await res.blob();
-        if (blob.size > 10240) downloadUrl = URL.createObjectURL(blob);
-      }
-    } catch (_) {}
+    downloadUrl = (await fetchBlobUrl(workingUrl)) || workingUrl;
   }
   try {
     const downloadId = await chrome.downloads.download({
@@ -381,6 +414,10 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
       saveAs: settings.saveAs
     });
     if (downloadId != null) downloadNamesById.set(downloadId, filename);
+    if (downloadUrl !== workingUrl && downloadId != null) {
+      const done = await waitDownloadDone(downloadId);
+      if (!done) throw new Error('下载失败，文件未保存');
+    }
     markDownloaded(video, filename);
     if (settings.captionWithVideo) {
       downloadCaption(video, filename).catch(() => {});
