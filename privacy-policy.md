@@ -12,7 +12,7 @@
 
 ### 概述
 
-影匣（YingXia）是一款免费、开源的 Chrome 扩展，用于在抖音、TikTok、小红书网页版保存用户自己拥有权利或已获授权保存的视频。它完全在用户浏览器本地运行：没有账号、没有后端服务器、没有追踪或分析工具，也不内置任何 API key。开发者不收集、不接收、不出售任何用户数据。
+影匣（YingXia）是一款免费、开源的 Chrome 扩展，用于在抖音、TikTok、小红书、X、Instagram、Facebook、LinkedIn网页版保存用户自己拥有权利或已获授权保存的视频。它完全在用户浏览器本地运行：没有账号、没有后端服务器、没有追踪或分析工具，也不内置任何 API key。开发者不收集、不接收、不出售任何用户数据。
 
 ### 处理的数据
 
@@ -30,7 +30,7 @@
 - `sidePanel`：显示侧边栏视频列表，用于预览和批量下载。
 - `storage`：保存你的下载设置，以及当前标签页捕获列表的会话缓存。
 - `declarativeNetRequestWithHostAccess`：仅为三平台 CDN 的请求设置 Referer 请求头；不设置该请求头时 CDN 会拒绝下载。除此之外不修改、不拦截任何请求。
-- `host_permissions`：仅限抖音、TikTok、小红书三个平台及其 CDN 域名（包括 douyinvod、douyincdn、douyinpic、byteimg、bytevcloudapi、zjcdn、toutiaovod、tiktokv、tiktokcdn、tiktokcdn-us、muscdn、byteoversea、ibytedtos、xhscdn 等），用于在这些页面上显示下载按钮、读取页面已加载的视频信息，并向 CDN 下载文件。影匣不会访问其他网站。
+- `host_permissions`：仅限抖音、TikTok、小红书、X、Instagram、Facebook、LinkedIn 七个平台及其 CDN 域名（包括 douyinvod、douyincdn、douyinpic、byteimg、bytevcloudapi、zjcdn、toutiaovod、tiktokv、tiktokcdn、tiktokcdn-us、muscdn、byteoversea、ibytedtos、xhscdn、twimg、cdninstagram、fbcdn、licdn 等），用于在这些页面上显示下载按钮、读取页面已加载的视频信息，并向 CDN 下载文件。影匣不会访问其他网站。
 
 ### 不做的事
 
@@ -52,7 +52,7 @@
 
 ### 非官方声明
 
-影匣是独立开发的工具，与抖音、TikTok、小红书及其母公司无关联，也未获其背书。平台名称仅用于说明兼容性。请仅保存你自己拥有权利或已获授权保存的内容。
+影匣是独立开发的工具，与抖音、TikTok、小红书、X、Instagram、Facebook、LinkedIn及其母公司无关联，也未获其背书。平台名称仅用于说明兼容性。请仅保存你自己拥有权利或已获授权保存的内容。
 
 ---
 
@@ -60,7 +60,7 @@
 
 ### Overview
 
-YingXia is a free, open-source Chrome extension for saving videos you own or have permission to save from the web versions of Douyin, TikTok and Xiaohongshu. It runs entirely inside your browser: no account, no backend server, no tracking or analytics, and no built-in API keys. The developer does not collect, receive, or sell any user data.
+YingXia is a free, open-source Chrome extension for saving videos you own or have permission to save from the web versions of Douyin, TikTok, Xiaohongshu, X, Instagram, Facebook, LinkedIn, X, Instagram, Facebook and LinkedIn. It runs entirely inside your browser: no account, no backend server, no tracking or analytics, and no built-in API keys. The developer does not collect, receive, or sell any user data.
 
 ### Data handled
 
@@ -77,8 +77,8 @@ When a video file is downloaded, your browser requests it directly from the plat
 - `downloads`: saves the videos you choose as local files.
 - `sidePanel`: shows the side-panel video list for preview and batch download.
 - `storage`: stores your download settings and the current tab's captured-list session cache.
-- `declarativeNetRequestWithHostAccess`: sets the Referer header only on requests to the three platforms' CDNs; without it, the CDNs refuse the download. No other requests are modified or intercepted.
-- `host_permissions`: limited to Douyin, TikTok and Xiaohongshu and their CDN domains (including douyinvod, douyincdn, douyinpic, byteimg, bytevcloudapi, zjcdn, toutiaovod, tiktokv, tiktokcdn, tiktokcdn-us, muscdn, byteoversea, ibytedtos, xhscdn, etc.), used to show download buttons on those pages, read video information the page has loaded, and download files from the CDNs. YingXia does not access any other websites.
+- `declarativeNetRequestWithHostAccess`: sets the Referer header only on requests to the Douyin/TikTok/Xiaohongshu CDNs; without it, the CDNs refuse the download. No other requests are modified or intercepted.
+- `host_permissions`: limited to Douyin, TikTok, Xiaohongshu, X, Instagram, Facebook, LinkedIn, X, Instagram, Facebook and LinkedIn and their CDN domains (including douyinvod, douyincdn, douyinpic, byteimg, bytevcloudapi, zjcdn, toutiaovod, tiktokv, tiktokcdn, tiktokcdn-us, muscdn, byteoversea, ibytedtos, xhscdn, twimg, cdninstagram, fbcdn, licdn, etc.), used to show download buttons on those pages, read video information the page has loaded, and download files from the CDNs. YingXia does not access any other websites.
 
 ### What YingXia does not do
 
@@ -100,4 +100,4 @@ If this policy changes, the updated version will be published on this page with 
 
 ### Disclaimer
 
-YingXia is an independent tool and is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu or their parent companies. Platform names are used only to describe compatibility. Only save content you own or have permission to save.
+YingXia is an independent tool and is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu, X, Instagram, Facebook, LinkedIn or their parent companies. Platform names are used only to describe compatibility. Only save content you own or have permission to save.
