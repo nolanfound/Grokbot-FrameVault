@@ -14,6 +14,7 @@
   }[platform];
 
   const capturedMap = new Map();
+  const isTopFrame = window.top === window.self;
   const pendingResolvers = new Map();
   let resolveSeq = 1;
 
@@ -101,10 +102,46 @@
     }
     if (added.length > 0) {
       syncToBackground(added);
+      if (!isTopFrame) {
+        try { window.parent.postMessage({ type: 'YX_FRAME_VIDEOS', videos: added }, location.origin); } catch (_) {}
+      }
       updateBadgeCount();
       scheduleDecorate();
     }
   });
+
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin || event.data?.type !== 'YX_FRAME_VIDEOS') return;
+    for (const v of event.data.videos || []) {
+      if (v?.id && v?.url) capturedMap.set(v.id, v);
+    }
+    updateBadgeCount();
+  });
+
+  // Last resort: really open the detail page in a hidden frame and let the
+  // normal capture pipeline (API hook + SSR scan) pick the stream up.
+  function resolveViaHiddenFrame(awemeId, detailUrl) {
+    if (!isTopFrame || !awemeId || !detailUrl) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0;pointer-events:none;left:-10px;top:-10px;';
+      frame.src = detailUrl;
+      document.body.appendChild(frame);
+      const started = Date.now();
+      const timer = setInterval(() => {
+        const hit = capturedMap.get(awemeId);
+        if (hit?.url) {
+          clearInterval(timer);
+          frame.remove();
+          resolve(hit);
+        } else if (Date.now() - started > 15000) {
+          clearInterval(timer);
+          frame.remove();
+          resolve(null);
+        }
+      }, 400);
+    });
+  }
 
   function resolveVideoOnDemand(targetEl, awemeId = null, detailUrl = null) {
     const cached = awemeId ? capturedMap.get(awemeId) : null;
@@ -192,6 +229,7 @@
       e.stopImmediatePropagation();
       toast('正在获取视频链接…');
       let video = await resolveVideoOnDemand(containerEl, awemeId, detailUrl);
+      if (!video?.url) video = await resolveViaHiddenFrame(awemeId, detailUrl) || video;
       if (!video) {
         const videoEl = containerEl.querySelector('video');
         const src = videoEl?.currentSrc || videoEl?.src;
@@ -411,7 +449,7 @@
   }
 
   function mountUI() {
-    if (!document.body) return;
+    if (!isTopFrame || !document.body) return;
     if (!document.getElementById('yx-floating')) {
       document.body.appendChild(container);
       singleBtn.addEventListener('click', async () => {
@@ -440,8 +478,12 @@
       return true;
     }
     if (msg?.type === 'RESOLVE_VIDEO') {
-      resolveVideoOnDemand(null, msg.id || null, msg.detailUrl || capturedMap.get(msg.id)?.detailUrl || null)
-        .then((video) => sendResponse({ video: video || null, error: resolveVideoOnDemand.lastError || null }))
+      const detailUrl = msg.detailUrl || capturedMap.get(msg.id)?.detailUrl || null;
+      resolveVideoOnDemand(null, msg.id || null, detailUrl)
+        .then(async (video) => {
+          if (!video?.url) video = await resolveViaHiddenFrame(msg.id, detailUrl);
+          sendResponse({ video: video || null, error: resolveVideoOnDemand.lastError || null });
+        })
         .catch(() => sendResponse({ video: null }));
       return true;
     }
