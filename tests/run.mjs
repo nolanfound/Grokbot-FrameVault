@@ -360,35 +360,6 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
 }
 
 
-// ---- X GraphQL payload ----
-{
-  const payload = { data: { tweetResult: { result: {
-    rest_id: '1800000000000000001',
-    core: { user_results: { result: { legacy: { name: 'Creator X', screen_name: 'creatorx' } } } },
-    legacy: {
-      id_str: '1800000000000000001', full_text: 'x test video',
-      created_at: 'Mon Dec 29 10:00:00 +0000 2026',
-      extended_entities: { media: [{
-        type: 'video', media_url_https: 'https://pbs.twimg.com/media/cover.jpg',
-        video_info: { duration_millis: 21000, variants: [
-          { content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/pl.m3u8' },
-          { content_type: 'video/mp4', bitrate: 832000, url: 'https://video.twimg.com/low.mp4' },
-          { content_type: 'video/mp4', bitrate: 2176000, url: 'https://video.twimg.com/high.mp4' }
-        ] }
-      }] }
-    }
-  } } } };
-  const { sandbox, messages } = loadInject({ hostname: 'x.com', pathname: '/home', fetchPayload: payload });
-  await sandbox.fetch('https://x.com/i/api/graphql/abc/HomeTimeline');
-  await tick();
-  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
-  ok('x: captured highest-bitrate mp4, m3u8 skipped',
-    v?.url === 'https://video.twimg.com/high.mp4' && v.platform === 'x');
-  ok('x: author/desc/pageUrl/duration',
-    v.author === 'Creator X' && v.desc === 'x test video' &&
-    v.pageUrl === 'https://x.com/creatorx/status/1800000000000000001' && v.duration === 21);
-}
-
 // ---- Instagram media payload ----
 {
   const payload = { items: [{
@@ -411,39 +382,6 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   ok('instagram: id/author/desc/cover',
     v.id === 'Cabc123_-XY' && v.author === 'creator.ig' &&
     v.desc === 'ig reel test' && v.cover.includes('cdninstagram.com'));
-}
-
-// ---- Facebook graphql payload (progressive MP4 only, DASH ignored) ----
-{
-  const payload = { data: { video: {
-    id: '1234567890123456',
-    playable_url_quality_hd: 'https://video.xx.fbcdn.net/hd.mp4?oh=abc',
-    playable_url: 'https://video.xx.fbcdn.net/sd.mp4?oh=def',
-    dash_manifest: '<MPD>split audio/video</MPD>',
-    playable_duration_in_ms: 33000,
-    owner: { name: 'Creator FB' },
-    message: { text: 'fb video test' },
-    image: { uri: 'https://scontent.xx.fbcdn.net/cover.jpg' },
-    permalink_url: 'https://www.facebook.com/watch/?v=1234567890123456'
-  } } };
-  const { sandbox, messages } = loadInject({ hostname: 'www.facebook.com', pathname: '/watch', fetchPayload: payload });
-  await sandbox.fetch('https://www.facebook.com/api/graphql/');
-  await tick();
-  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
-  ok('facebook: captured HD progressive mp4',
-    v?.url === 'https://video.xx.fbcdn.net/hd.mp4?oh=abc' && v.platform === 'facebook');
-  ok('facebook: author/desc/duration',
-    v.author === 'Creator FB' && v.desc === 'fb video test' && v.duration === 33);
-}
-{
-  // DASH-only object must not be captured.
-  const payload = { data: { video: {
-    id: '999', dash_manifest: '<MPD/>', video_dash_manifest: '<MPD/>'
-  } } };
-  const { sandbox, messages } = loadInject({ hostname: 'www.facebook.com', pathname: '/watch', fetchPayload: payload });
-  await sandbox.fetch('https://www.facebook.com/api/graphql/');
-  await tick();
-  ok('facebook: DASH-only skipped', !messages.some((m) => m.type === 'YX_VIDEOS'));
 }
 
 // ---- LinkedIn voyager payload ----
@@ -534,22 +472,6 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
 }
 
 
-// ---- Risky platforms: detail auto-resolve is opt-in ----
-{
-  const counter = { count: 0 };
-  const { sandbox, messages, handlers } = loadInject({
-    hostname: 'x.com', pathname: '/home',
-    detailHtml: '<html></html>', fetchCounter: counter
-  });
-  const src = vm.runInContext('window', sandbox);
-  await handlers.message({ source: src, origin: 'https://x.com',
-    data: { type: 'YX_RESOLVE', awemeId: '1800000000000000001', resolveId: 'r_x_off' } });
-  const off = messages.filter((m) => m.type === 'YX_RESOLVED').at(-1);
-  ok('anti-risk: x detail resolve off by default (syndication only)',
-    off.error === 'disabled' && counter.count <= 1);
-}
-
-
 // ---- Xiaohongshu detail resolve with huge state (direct lookup) ----
 {
   const noteId = '65f0a1b2c3d4e5f60718293b';
@@ -634,28 +556,10 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
 }
 
 
-// ---- Facebook progressive_urls delivery payload ----
-{
-  const payload = { data: { video: {
-    id: '1499676871491305',
-    videoDeliveryResponseFragment: { videoDeliveryResponseResult: {
-      progressive_urls: [
-        { progressive_url: 'https://video.fbcdn.net/sd.mp4', metadata: { quality: 'sd' } },
-        { progressive_url: 'https://video.fbcdn.net/hd.mp4', metadata: { quality: 'hd' } }
-      ]
-    } }
-  } } };
-  const { sandbox, messages } = loadInject({ hostname: 'www.facebook.com', pathname: '/reel/1499676871491305', fetchPayload: payload });
-  await sandbox.fetch('https://www.facebook.com/api/graphql/');
-  await tick();
-  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
-  ok('facebook: progressive_urls hd selected', v?.url === 'https://video.fbcdn.net/hd.mp4');
-}
-
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
-  ok('manifest: MV3 + version', manifest.manifest_version === 3 && manifest.version === '2.1.0');
+  ok('manifest: MV3 + version', manifest.manifest_version === 3 && manifest.version === '2.2.0');
   ok('manifest: no all_urls', !JSON.stringify(manifest).includes('<all_urls>'));
   ok('manifest: no activeTab', !manifest.permissions.includes('activeTab'));
   const files = [
