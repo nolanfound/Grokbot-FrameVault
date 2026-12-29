@@ -544,6 +544,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === 'MARK_DOWNLOADED') {
+    const video = sanitizeVideo(msg.video, senderPlatform);
+    if (video) markDownloaded(video, String(msg.filename || ''));
+    sendResponse({ ok: Boolean(video) });
+    return true;
+  }
   if (msg?.type === 'DOWNLOAD_ONE') {
     downloadVideo(msg.video, senderPlatform)
       .then(() => sendResponse({ ok: true }))
