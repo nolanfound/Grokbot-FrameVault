@@ -16,7 +16,7 @@ function ok(name, cond) {
   console.log(`ok - ${name}`);
 }
 
-function loadInject({ hostname, pathname = '/', initialState = null, fetchPayload = null }) {
+function loadInject({ hostname, pathname = '/', initialState = null, fetchPayload = null, detailHtml = null }) {
   const messages = [];
   const handlers = {};
   const sandbox = {
@@ -46,7 +46,9 @@ function loadInject({ hostname, pathname = '/', initialState = null, fetchPayloa
       addEventListener() {}
     },
     fetch: async () => ({
+      ok: true,
       headers: { get: () => 'application/json' },
+      text: async () => detailHtml || '',
       clone() {
         return { json: async () => fetchPayload };
       }
@@ -353,10 +355,57 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   ok('background: platform mismatch with tab rejected', wrongPlatform.ok === false);
 }
 
+// ---- Detail-page auto-resolve (card click without opening the video) ----
+{
+  const detail = {
+    aweme_detail: {
+      aweme_id: '7300000000000000099', desc: '详情页抖音', create_time: 1767000000,
+      author: { nickname: '作者丙' },
+      video: { duration: 20000, cover: { url_list: ['https://p3.douyinpic.com/c.jpg'] },
+        play_addr: { url_list: ['https://v3.douyinvod.com/detail.mp4'] } }
+    }
+  };
+  const html = `<script id="RENDER_DATA" type="application/json">${encodeURIComponent(JSON.stringify(detail))}</script>`;
+  const { sandbox, messages, handlers } = loadInject({ hostname: 'www.douyin.com', pathname: '/jingxuan', detailHtml: html });
+  await handlers.message({ source: vm.runInContext('window', sandbox), origin: 'https://www.douyin.com',
+    data: { type: 'YX_RESOLVE', awemeId: '7300000000000000099', resolveId: 'r_dy', detailUrl: 'https://www.douyin.com/video/7300000000000000099' } });
+  const v = messages.find((m) => m.type === 'YX_RESOLVED')?.video;
+  ok('detail resolve: douyin RENDER_DATA', v?.url === 'https://v3.douyinvod.com/detail.mp4' && v?.pageUrl === 'https://www.douyin.com/video/7300000000000000099');
+}
+{
+  const noteId = '65f0a1b2c3d4e5f60718293a';
+  const state = { note: { noteDetailMap: { [noteId]: { note: {
+    noteId, displayTitle: '详情页小红书', time: 1767000000000,
+    user: { nickname: '作者丁' },
+    cover: { urlDefault: 'https://sns-img.xhscdn.com/c.jpg' },
+    video: { media: { stream: { EF4: [{ masterUrl: 'https://sns-video.xhscdn.com/detail.mp4', format: 'mp4', videoCodec: 'h264', audioChannels: 2, width: 720, height: 1280 }] } } }
+  } } } } };
+  const html = `<script>window.__INITIAL_STATE__=${JSON.stringify(state).replace('"time":1767000000000', '"time":1767000000000,"extra":undefined')}</script>`;
+  const { sandbox, messages, handlers } = loadInject({ hostname: 'www.xiaohongshu.com', pathname: '/explore', detailHtml: html });
+  await handlers.message({ source: vm.runInContext('window', sandbox), origin: 'https://www.xiaohongshu.com',
+    data: { type: 'YX_RESOLVE', awemeId: noteId, resolveId: 'r_xhs', detailUrl: `https://www.xiaohongshu.com/explore/${noteId}?xsec_token=SECRET` } });
+  const v = messages.find((m) => m.type === 'YX_RESOLVED')?.video;
+  ok('detail resolve: xiaohongshu INITIAL_STATE + token stripped',
+    v?.url === 'https://sns-video.xhscdn.com/detail.mp4' && !v?.pageUrl.includes('xsec_token'));
+}
+{
+  const detail = { __DEFAULT_SCOPE__: { 'webapp.video-detail': { itemInfo: { itemStruct: {
+    id: '7300000000000000088', desc: '详情页 TikTok', createTime: 1767000000,
+    author: { nickname: '作者戊', uniqueId: 'creator5' },
+    video: { duration: 18, cover: 'https://p16.tiktokcdn.com/c.jpg', playAddr: 'https://v16.tiktokcdn.com/detail.mp4' }
+  } } } } };
+  const html = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify(detail)}</script>`;
+  const { sandbox, messages, handlers } = loadInject({ hostname: 'www.tiktok.com', pathname: '/foryou', detailHtml: html });
+  await handlers.message({ source: vm.runInContext('window', sandbox), origin: 'https://www.tiktok.com',
+    data: { type: 'YX_RESOLVE', awemeId: '7300000000000000088', resolveId: 'r_tt', detailUrl: 'https://www.tiktok.com/@creator5/video/7300000000000000088' } });
+  const v = messages.find((m) => m.type === 'YX_RESOLVED')?.video;
+  ok('detail resolve: tiktok universal data', v?.url === 'https://v16.tiktokcdn.com/detail.mp4');
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
-  ok('manifest: MV3 + version', manifest.manifest_version === 3 && manifest.version === '2.0.0');
+  ok('manifest: MV3 + version', manifest.manifest_version === 3 && manifest.version === '2.1.0');
   ok('manifest: no all_urls', !JSON.stringify(manifest).includes('<all_urls>'));
   ok('manifest: no activeTab', !manifest.permissions.includes('activeTab'));
   const files = [
