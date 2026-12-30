@@ -97,8 +97,9 @@
 
     if (event.data?.type !== 'YX_VIDEOS') return;
     const added = [];
-    for (const v of event.data.videos || []) {
-      if (!v?.id || (!v?.url && !v?.needsResolve)) continue;
+    for (const raw of event.data.videos || []) {
+      if (!raw?.id || (!raw?.url && !raw?.needsResolve)) continue;
+      const v = platform === 'linkedin' ? enrichLinkedInVideo(raw) : raw;
       const prev = capturedMap.get(v.id);
       if (prev?.url && v.needsResolve) continue;
       capturedMap.set(v.id, v);
@@ -222,9 +223,13 @@
   function cardRoot(el) {
     if (!el?.closest) return el;
     if (platform === 'linkedin') {
-      return el.closest(
-        '.feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], [data-urn], article, [role="article"]'
-      ) || el;
+      const card = el.closest('[componentkey^="update-card-"], .feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], article, [role="article"]');
+      if (card) return card;
+      let node = el;
+      for (let i = 0; i < 8 && node; i++, node = node.parentElement) {
+        if (node.querySelector?.('a[href*="/feed/update/urn:li:activity:"]')) return node;
+      }
+      return el;
     }
     return el.closest(
       'article, [role="article"], [data-urn], [class*="feed-shared-update"], [data-e2e*="item"], [class*="ItemContainer"], [class*="item-container"], li'
@@ -326,6 +331,11 @@
   }
 
   function linkedInPoster(scope) {
+    const posterImg = scope.querySelector?.(
+      'div.video-js picture.vjs-poster img, picture.vjs-poster img, .vjs-poster img'
+    );
+    const posterSrc = posterImg?.currentSrc || posterImg?.src || posterImg?.getAttribute?.('src') || '';
+    if (posterSrc.startsWith('http')) return posterSrc;
     const videoEl = scope.querySelector?.('video');
     const poster = videoEl?.poster || videoEl?.getAttribute?.('poster') || '';
     if (poster && poster.startsWith('http')) return poster;
@@ -345,16 +355,53 @@
     return '';
   }
 
-  function linkedInMetaFromDom(root) {
-    const scope = cardRoot(root) || root || document;
+  function stripLinkedInMore(text) {
+    return String(text || '')
+      .replace(/\s*(?:…|\.\.\.)\s*(?:更多|more|see more)\s*$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function linkedInAuthorFromDom(scope) {
+    for (const link of scope.querySelectorAll?.('a[href*="/company/"], a[href*="/in/"]') || []) {
+      const text = (link.querySelector?.('p')?.textContent || link.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) return text;
+    }
     const authorNode = scope.querySelector?.(
       '.update-components-actor__title span[aria-hidden="true"], .update-components-actor__name span[aria-hidden="true"], .feed-shared-actor__name, .update-components-actor__name, .update-components-actor__title'
     );
-    const author = (authorNode?.textContent || '').replace(/\s+/g, ' ').trim();
-    const desc = (
-      scope.querySelector?.('.update-components-text, .feed-shared-update-v2__description, .break-words')
+    return (authorNode?.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function enrichLinkedInVideo(video) {
+    if (!video?.id) return video;
+    const cards = document.querySelectorAll?.(
+      '[componentkey^="update-card-"], .feed-shared-update-v2, [data-urn*="activity"]'
+    ) || [];
+    for (const card of cards) {
+      const meta = linkedInMetaFromDom(card);
+      if (meta.id && meta.id !== String(video.id)) continue;
+      if (!meta.id && meta.cover && video.cover && meta.cover.split('?')[0] !== String(video.cover).split('?')[0]) continue;
+      if (!meta.id) continue;
+      return {
+        ...video,
+        author: meta.author || video.author,
+        desc: meta.desc || video.desc,
+        cover: meta.cover || video.cover,
+        pageUrl: meta.detailUrl || video.pageUrl,
+        detailUrl: meta.detailUrl || video.detailUrl
+      };
+    }
+    return video;
+  }
+
+  function linkedInMetaFromDom(root) {
+    const scope = cardRoot(root) || root || document;
+    const author = linkedInAuthorFromDom(scope);
+    const desc = stripLinkedInMore(
+      scope.querySelector?.('[data-testid="expandable-text-box"], [id^="translatable-commentary-"], .update-components-text, .feed-shared-update-v2__description, .break-words')
         ?.textContent || ''
-    ).replace(/\s+/g, ' ').trim();
+    );
     const urn = scope.getAttribute?.('data-urn') ||
       scope.getAttribute?.('data-id') ||
       scope.querySelector?.('[data-urn*="activity"], [data-id*="urn:li:activity"]')?.getAttribute?.('data-urn') ||
@@ -504,8 +551,9 @@
     const found = [];
     if (platform === 'linkedin') {
       const roots = new Set();
+      try { window.postMessage({ type: 'YX_LINKEDIN_SCAN' }, location.origin); } catch (_) {}
       document.querySelectorAll(
-        '.feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], article, video, [data-sources], .video-js'
+        '[componentkey^="update-card-"], .feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], article, video, [data-sources], .video-js, [data-vjs-player]'
       ).forEach((el) => roots.add(cardRoot(el) || el));
       for (const root of roots) {
         const meta = linkedInMetaFromDom(root);
@@ -536,6 +584,14 @@
         if (prev && prev.url === video.url && prev.author === video.author && prev.desc === video.desc && prev.cover === video.cover) continue;
         capturedMap.set(id, video);
         found.push(video);
+      }
+      for (const [id, prev] of capturedMap.entries()) {
+        if (prev.platform !== 'linkedin' || !prev.url) continue;
+        const enriched = enrichLinkedInVideo(prev);
+        if (enriched.author !== prev.author || enriched.desc !== prev.desc || enriched.cover !== prev.cover) {
+          capturedMap.set(id, enriched);
+          found.push(enriched);
+        }
       }
     }
     const isXhsProfile = platform === 'xiaohongshu' && location.pathname.startsWith('/user/profile/');

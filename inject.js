@@ -20,9 +20,62 @@
     window.postMessage({ type, platform, ...extra }, origin);
   }
 
+  function scanLinkedInPlayers() {
+    if (platform !== 'linkedin' || !document.querySelectorAll) return [];
+    const found = [];
+    const players = document.querySelectorAll('div.video-js, video.vjs-tech, video, [data-vjs-player]');
+    for (const el of players) {
+      const hit = resolveFromReactFiberByElement(el, null);
+      if (hit?.url) found.push(hit);
+      try {
+        const sources = el.player?.currentSources?.() || el.player?.options_?.sources || [];
+        const urls = [];
+        for (const s of sources) if (typeof s?.src === 'string') urls.push(s.src);
+        if (urls.length && !hit) {
+          const filtered = urls.filter((u) => /licdn\.com/i.test(u) && (/mp4/i.test(u)));
+          if (filtered[0]) {
+            found.push({
+              id: hashId(filtered[0]),
+              platform,
+              author: 'linkedin_author',
+              desc: '',
+              cover: '',
+              url: filtered[0],
+              urls: filtered
+            });
+          }
+        }
+      } catch (_) {}
+    }
+    try {
+      const entries = performance.getEntriesByType ? performance.getEntriesByType('resource') : [];
+      const resourceUrls = [];
+      for (const entry of entries) {
+        const u = String(entry?.name || '');
+        if (!/dms\.licdn\.com/i.test(u) || !/mp4/i.test(u)) continue;
+        if (!resourceUrls.includes(u)) resourceUrls.push(u);
+      }
+      const unmatchedPlayers = [...players].filter((el) => !resolveFromReactFiberByElement(el, null)?.url);
+      unmatchedPlayers.forEach((el, index) => {
+        const u = resourceUrls[index];
+        if (!u) return;
+        found.push({
+          id: hashId(u.split('?')[0]),
+          platform,
+          author: 'linkedin_author',
+          desc: '',
+          cover: '',
+          url: u,
+          urls: [u]
+        });
+      });
+    } catch (_) {}
+    return found;
+  }
+
   function scanSSRSoon() {
-    setTimeout(() => emitVideos(scanSSRData()), 500);
-    setTimeout(() => emitVideos(scanSSRData()), 1600);
+    setTimeout(() => emitVideos([...scanSSRData(), ...scanLinkedInPlayers()]), 500);
+    setTimeout(() => emitVideos([...scanSSRData(), ...scanLinkedInPlayers()]), 1600);
   }
 
   function notifyRouteChange() {
@@ -63,7 +116,9 @@
       return reqUrl.includes('/api/v1/') || reqUrl.includes('graphql');
     }
     if (platform === 'linkedin') {
-      return reqUrl.includes('/voyager/api/') || reqUrl.includes('graphql');
+      return reqUrl.includes('/voyager/') || reqUrl.includes('graphql') ||
+        reqUrl.includes('/sdui') || reqUrl.includes('/rsc') ||
+        reqUrl.includes('linkedin.com/feed');
     }
     if (isXhs) {
       if (!reqUrl.includes('/api/sns/web/')) return false;
@@ -1120,6 +1175,11 @@
       return null;
     }
   }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || event.origin !== origin || event.data?.type !== 'YX_LINKEDIN_SCAN') return;
+    emitVideos([...scanSSRData(), ...scanLinkedInPlayers()]);
+  });
 
   window.addEventListener('message', async (event) => {
     if (event.source !== window || event.origin !== origin || event.data?.type !== 'YX_RESOLVE') return;

@@ -1126,6 +1126,18 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   ok('content: instagram article matching uses reel/p links poster author caption',
     contentCode.includes('function instagramArticleMeta') &&
       contentCode.includes('reels|reel|p|tv'));
+  ok('content: linkedin 2026 card/poster/author/caption selectors present',
+    contentCode.includes('[componentkey^="update-card-"]') &&
+      contentCode.includes('picture.vjs-poster img') &&
+      contentCode.includes('[data-testid="expandable-text-box"]') &&
+      contentCode.includes('a[href*="/company/"]') &&
+      contentCode.includes('function enrichLinkedInVideo'));
+  const injectCodeNow = fs.readFileSync(path.join(src, 'inject.js'), 'utf8');
+  ok('inject: linkedin passive fiber/videojs/resource scan present',
+    injectCodeNow.includes('function scanLinkedInPlayers') &&
+      injectCodeNow.includes('YX_LINKEDIN_SCAN') &&
+      injectCodeNow.includes("performance.getEntriesByType") &&
+      injectCodeNow.includes('/sdui'));
 }
 
 // ---- Manifest / package sanity ----
