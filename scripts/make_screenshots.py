@@ -51,7 +51,7 @@ def left_text(d, title, sub, bullets):
     icon = Image.open(os.path.expanduser(
         '~/workspace/video-downloader-extension/yingxia/repo/icons/icon128.png'))
     img.paste(icon, (72, 64), icon)
-    d.text((216, 96), '影匣 YingXia', font=font(30, True), fill=TEXT)
+    d.text((216, 96), '影匣 FrameVault', font=font(30, True), fill=TEXT)
 
 def thumb(d, box, c1, c2, label='▶'):
     x0, y0, x1, y1 = box
@@ -176,7 +176,7 @@ for name, (w, h) in [('promo-small-440x280.png', (440, 280)), ('promo-marquee-14
     icon = icon.resize((isz, isz))
     img.paste(icon, (int(w * 0.07), (h - isz) // 2), icon)
     tx = int(w * 0.07) + isz + int(w * 0.045)
-    d.text((tx, h * 0.30), '影匣 YingXia', font=font(int(h * 0.13), True), fill=TEXT)
+    d.text((tx, h * 0.30), '影匣 FrameVault', font=font(int(h * 0.13), True), fill=TEXT)
     d.text((tx, h * 0.52), '抖音 / TikTok / 小红书视频下载', font=font(int(h * 0.075)), fill=MUTED)
     d.text((tx, h * 0.66), '免费 · 开源 · 纯本地', font=font(int(h * 0.075), True), fill=MINT)
     img.save(f'{OUT}/{name}')
