@@ -26,7 +26,13 @@
       .replace(/\s*[-–—]\s*(抖音|TikTok|小红书|Instagram|LinkedIn).*$/i, '')
       .replace(/的(抖音|小红书)$/, '')
       .trim();
-    return cleaned || `${platform}_author`;
+    if (cleaned) return cleaned;
+    if (platform === 'instagram') {
+      const reserved = new Set(['explore', 'reels', 'reel', 'p', 'tv', 'stories', 'accounts', 'direct']);
+      const m = String(location.pathname || '').match(/^\/([A-Za-z0-9._]+)\/?/);
+      if (m && !reserved.has(m[1].toLowerCase())) return m[1];
+    }
+    return `${platform}_author`;
   }
 
   // After the extension is reloaded/updated, content scripts in already
@@ -183,7 +189,7 @@
     const patterns = platform === 'xiaohongshu'
       ? [/\/(?:explore|discovery\/item)\/([0-9a-f]{16,32})/i]
       : platform === 'instagram'
-        ? [/\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/]
+        ? [/\/(?:reels|reel|p|tv)\/([A-Za-z0-9_-]+)/]
         : platform === 'linkedin'
           ? [/activity[:-](\d{10,})/, /\/posts\/[^/?#]*-(\d{10,})-/]
           : [/\/video\/(\d+)/, /[?&]modal_id=(\d+)/];
@@ -215,6 +221,11 @@
 
   function cardRoot(el) {
     if (!el?.closest) return el;
+    if (platform === 'linkedin') {
+      return el.closest(
+        '.feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], [data-urn], article, [role="article"]'
+      ) || el;
+    }
     return el.closest(
       'article, [role="article"], [data-urn], [class*="feed-shared-update"], [data-e2e*="item"], [class*="ItemContainer"], [class*="item-container"], li'
     ) || el;
@@ -227,14 +238,43 @@
     return Boolean(root && root !== el && root.querySelector?.('.yx-card-dl-btn'));
   }
 
+  function instagramArticleMeta(root) {
+    const scope = root || document;
+    const videoEl = scope.querySelector?.('video');
+    let id = '';
+    let href = '';
+    for (const link of scope.querySelectorAll?.('a[href]') || []) {
+      const found = extractIdFromHref(link.getAttribute('href'));
+      if (found) { id = found; href = link.href; break; }
+    }
+    const reserved = new Set(['explore', 'reels', 'reel', 'p', 'tv', 'stories', 'accounts', 'direct']);
+    let author = '';
+    for (const link of scope.querySelectorAll?.('a[href]') || []) {
+      const path = (link.getAttribute('href') || '').split('?')[0];
+      const m = path.match(/^\/([A-Za-z0-9._]+)\/?$/);
+      if (m && !reserved.has(m[1].toLowerCase())) { author = m[1]; break; }
+    }
+    const caption = scope.querySelector?.('h1')?.textContent?.trim() || '';
+    return {
+      id,
+      href,
+      author,
+      caption,
+      poster: videoEl?.poster || videoEl?.getAttribute?.('poster') || '',
+      src: videoEl?.currentSrc || videoEl?.src || ''
+    };
+  }
+
   function findCapturedVideo(containerEl, awemeId = null) {
     if (awemeId && capturedMap.get(awemeId)?.url) return capturedMap.get(awemeId);
-    const root = cardRoot(containerEl) || containerEl;
+    const root = (containerEl?.closest?.('article, [role="article"]')) || cardRoot(containerEl) || containerEl;
+    const ig = platform === 'instagram' ? instagramArticleMeta(root) : null;
     const link = root ? findCardLink(root) : null;
-    if (link?.id && capturedMap.get(link.id)?.url) return capturedMap.get(link.id);
-    const poster = root?.querySelector?.('video')?.getAttribute?.('poster') ||
-      root?.querySelector?.('video')?.poster ||
-      root?.querySelector?.('img')?.src || '';
+    const matchId = ig?.id || link?.id;
+    if (matchId && capturedMap.get(matchId)?.url) return capturedMap.get(matchId);
+    const poster = ig?.poster ||
+      root?.querySelector?.('video')?.getAttribute?.('poster') ||
+      root?.querySelector?.('video')?.poster || '';
     const posterKey = String(poster || '').split('?')[0];
     if (posterKey) {
       for (const video of capturedMap.values()) {
@@ -244,30 +284,93 @@
         }
       }
     }
+    if (ig?.author || ig?.caption) {
+      for (const video of capturedMap.values()) {
+        if (!video.url) continue;
+        const authorOk = !ig.author || video.author === ig.author;
+        const captionOk = !ig.caption || (video.desc && ig.caption.includes(video.desc.slice(0, 40)));
+        if (authorOk && captionOk && (ig.author || ig.caption)) return video;
+      }
+    }
     return awemeId ? capturedMap.get(awemeId) || null : null;
   }
 
-  function linkedInMetaFromDom(root) {
-    const scope = root || document;
-    const author = scope.querySelector?.(
-      '.update-components-actor__name, .feed-shared-actor__name, [class*="actor__name"], .update-components-actor__title'
-    )?.textContent?.trim() || '';
-    const desc = scope.querySelector?.(
-      '.update-components-text, .feed-shared-update-v2__description, [class*="update-components-text"]'
-    )?.textContent?.trim() || '';
+  function parseLinkedInSources(scope) {
+    const urls = [];
+    const nodes = scope?.querySelectorAll?.('[data-sources], video, .video-js') || [];
+    for (const node of nodes) {
+      const raw = node.getAttribute?.('data-sources');
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw.replace(/&quot;/g, '"'));
+          const list = Array.isArray(parsed) ? parsed : parsed?.sources || [];
+          for (const item of list) {
+            const u = item?.src || item?.url;
+            if (typeof u === 'string') urls.push(u);
+          }
+        } catch (_) {}
+      }
+      const src = node.currentSrc || node.src || node.getAttribute?.('src') || '';
+      if (src) urls.push(src);
+    }
+    return urls.filter((u) => {
+      try {
+        const parsed = new URL(u, location.origin);
+        return parsed.protocol === 'https:' &&
+          parsed.hostname.endsWith('licdn.com') &&
+          (parsed.pathname.includes('.mp4') || parsed.pathname.includes('mp4-'));
+      } catch (_) {
+        return false;
+      }
+    });
+  }
+
+  function linkedInPoster(scope) {
     const videoEl = scope.querySelector?.('video');
-    const cover = videoEl?.poster || scope.querySelector?.('img')?.src || '';
+    const poster = videoEl?.poster || videoEl?.getAttribute?.('poster') || '';
+    if (poster && poster.startsWith('http')) return poster;
+    const vjs = scope.querySelector?.('.vjs-poster');
+    const bg = vjs?.style?.backgroundImage || '';
+    const bgMatch = bg.match(/url\(["']?(https:[^"')]+)["']?\)/);
+    if (bgMatch) return bgMatch[1];
+    const player = scope.querySelector?.('.feed-shared-linkedin-video, .video-js, [data-sources]') || scope;
+    for (const img of player.querySelectorAll?.('img') || []) {
+      const src = img.currentSrc || img.src || '';
+      const cls = `${img.className || ''} ${img.getAttribute?.('alt') || ''}`;
+      if (!src.startsWith('http')) continue;
+      if (/avatar|profile-photo|presence|ghost|company-logo|banner/i.test(cls + src)) continue;
+      if (img.closest?.('.update-components-actor, .feed-shared-actor, .pv-top-card')) continue;
+      return src;
+    }
+    return '';
+  }
+
+  function linkedInMetaFromDom(root) {
+    const scope = cardRoot(root) || root || document;
+    const authorNode = scope.querySelector?.(
+      '.update-components-actor__title span[aria-hidden="true"], .update-components-actor__name span[aria-hidden="true"], .feed-shared-actor__name, .update-components-actor__name, .update-components-actor__title'
+    );
+    const author = (authorNode?.textContent || '').replace(/\s+/g, ' ').trim();
+    const desc = (
+      scope.querySelector?.('.update-components-text, .feed-shared-update-v2__description, .break-words')
+        ?.textContent || ''
+    ).replace(/\s+/g, ' ').trim();
     const urn = scope.getAttribute?.('data-urn') ||
-      scope.querySelector?.('[data-urn]')?.getAttribute?.('data-urn') || '';
+      scope.getAttribute?.('data-id') ||
+      scope.querySelector?.('[data-urn*="activity"], [data-id*="urn:li:activity"]')?.getAttribute?.('data-urn') ||
+      scope.querySelector?.('[data-id*="urn:li:activity"]')?.getAttribute?.('data-id') ||
+      '';
     const urnId = String(urn).match(/(\d{10,})/)?.[1] || '';
     const link = findCardLink(scope);
+    const urls = parseLinkedInSources(scope);
     return {
       id: link?.id || urnId || '',
       author,
       desc,
-      cover,
+      cover: linkedInPoster(scope),
       detailUrl: link?.href || '',
-      src: videoEl?.currentSrc || videoEl?.src || ''
+      src: urls[0] || '',
+      urls
     };
   }
 
@@ -306,8 +409,8 @@
       if (!video?.url) {
         const root = cardRoot(containerEl) || containerEl;
         const videoEl = root.querySelector?.('video') || containerEl.querySelector('video');
-        const src = videoEl?.currentSrc || videoEl?.src;
         const liMeta = platform === 'linkedin' ? linkedInMetaFromDom(root) : null;
+        const src = (liMeta?.src) || videoEl?.currentSrc || videoEl?.src;
         if (src && src.startsWith('https://')) {
           video = {
             id: effectiveId || liMeta?.id || `dom_${Date.now()}`,
@@ -360,7 +463,7 @@
 
   const CARD_LINK_SELECTORS = {
     xiaohongshu: 'a[href*="/explore/"], a[href*="/discovery/item/"]',
-    instagram: 'a[href*="/reel/"], a[href*="/p/"]',
+    instagram: 'a[href*="/reel/"], a[href*="/reels/"], a[href*="/p/"]',
     linkedin: 'a[href*="/posts/"], a[href*="/feed/update/"]'
   };
 
@@ -400,14 +503,24 @@
   function collectDomPlaceholders() {
     const found = [];
     if (platform === 'linkedin') {
-      document.querySelectorAll('video').forEach((videoEl) => {
-        const root = cardRoot(videoEl) || videoEl.parentElement;
+      const roots = new Set();
+      document.querySelectorAll(
+        '.feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], article, video, [data-sources], .video-js'
+      ).forEach((el) => roots.add(cardRoot(el) || el));
+      for (const root of roots) {
         const meta = linkedInMetaFromDom(root);
-        if (!meta.id) return;
-        const prev = capturedMap.get(meta.id);
-        const src = meta.src && meta.src.startsWith('https://') ? meta.src : (prev?.url || '');
+        const urls = meta.urls || [];
+        if (!urls.length) continue;
+        let id = meta.id;
+        if (!id) {
+          let h = 5381;
+          const key = urls[0];
+          for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) >>> 0;
+          id = `h${h.toString(16)}`;
+        }
+        const prev = capturedMap.get(id);
         const video = {
-          id: meta.id,
+          id,
           platform,
           author: meta.author || prev?.author || 'linkedin_author',
           desc: (meta.desc || prev?.desc || '').slice(0, 200),
@@ -416,14 +529,14 @@
           duration: prev?.duration || null,
           pageUrl: meta.detailUrl || prev?.pageUrl || location.href,
           detailUrl: meta.detailUrl || prev?.detailUrl || '',
-          url: src,
-          urls: src ? [src, ...(prev?.urls || [])] : (prev?.urls || []),
-          needsResolve: !src
+          url: urls[0],
+          urls,
+          needsResolve: false
         };
-        if (prev && prev.url && prev.author === video.author && prev.desc === video.desc && prev.cover === video.cover) return;
-        capturedMap.set(meta.id, video);
+        if (prev && prev.url === video.url && prev.author === video.author && prev.desc === video.desc && prev.cover === video.cover) continue;
+        capturedMap.set(id, video);
         found.push(video);
-      });
+      }
     }
     const isXhsProfile = platform === 'xiaohongshu' && location.pathname.startsWith('/user/profile/');
     if (isXhsProfile) {

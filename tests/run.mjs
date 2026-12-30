@@ -1041,6 +1041,93 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     /onActivated\.addListener\(\(\) => \{\s*setStatus\(''\);/.test(sidepanelCode));
 }
 
+// ---- Instagram efg padding, DASH segments, progressive priority ----
+{
+  const dashJson = JSON.stringify({ vencode_tag: 'dash_baseline_1080p' });
+  const progJson = JSON.stringify({ vencode_tag: 'xpv_progressive' });
+  const urlSafe = (s) => Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const payload = { items: [{
+    code: 'CefgPad',
+    user: { username: 'efg.user' },
+    caption: { text: 'efg caption' },
+    video_url: 'https://scontent.cdninstagram.com/progressive.mp4',
+    video_versions: [
+      { type: 101, url: `https://scontent.cdninstagram.com/dash1080.mp4?efg=${urlSafe(dashJson)}`, width: 1080, height: 1920 },
+      { type: 102, url: `https://scontent.cdninstagram.com/prog720.mp4?efg=${urlSafe(progJson)}`, width: 720, height: 1280 },
+      { type: 103, url: 'https://scontent.cdninstagram.com/seg.mp4?bytestart=0&byteend=1200', width: 720, height: 1280 }
+    ]
+  }] };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.instagram.com', pathname: '/reels/', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.instagram.com/api/v1/clips/home/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('instagram: url-safe unpadded efg progressive beats dash and ranged segments',
+    v?.url.includes('prog720.mp4') &&
+    !(v.urls || []).some((u) => u.includes('bytestart') || u.includes('dash1080')));
+}
+
+{
+  const payload = { items: [{
+    code: 'CprofileAuthor',
+    caption: { text: 'profile caption only' },
+    video_url: 'https://scontent.cdninstagram.com/profile.mp4'
+  }] };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.instagram.com', pathname: '/the_longboard_camp/', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.instagram.com/api/v1/feed/user/123/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('instagram: creator profile path username used instead of instagram_author',
+    v?.author === 'the_longboard_camp' && v.desc === 'profile caption only');
+}
+
+{
+  const listeners = {};
+  const chrome = {
+    runtime: { id: 't', onMessage: { addListener(fn) { listeners.message = fn; } }, sendMessage: async () => {} },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    downloads: {
+      onDeterminingFilename: { addListener() {} },
+      onChanged: { addListener() {}, removeListener() {} },
+      search: async () => [{ state: 'complete' }],
+      download: async () => 1
+    },
+    storage: {
+      local: { get: async () => ({}), set: async () => {}, remove: async () => {} },
+      session: { get: async () => ({}), set: async () => {} }
+    },
+    tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } }
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, URL, chrome, AbortController,
+    fetch: async (url) => ({ ok: true, url, headers: { get: () => 'video/mp4' } })
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(backgroundCode, sandbox);
+  ok('background: ranged Instagram DASH segments rejected',
+    vm.runInContext("isAllowedMediaUrl('https://scontent.cdninstagram.com/seg.mp4?bytestart=0&byteend=99')", sandbox) === false);
+}
+
+{
+  const contentCode = fs.readFileSync(path.join(src, 'content.js'), 'utf8');
+  ok('content: linkedin passive capture reads data-sources and post containers',
+    contentCode.includes('function parseLinkedInSources') &&
+      contentCode.includes('[data-sources]') &&
+      contentCode.includes('feed-shared-update-v2') &&
+      contentCode.includes('if (!urls.length) continue;'));
+  ok('content: linkedin metadata ignores avatars/banners and uses post-scoped poster',
+    contentCode.includes('function linkedInPoster') &&
+      contentCode.includes('avatar|profile-photo|presence|ghost|company-logo|banner') &&
+      contentCode.includes('span[aria-hidden="true"]'));
+  ok('content: instagram article matching uses reel/p links poster author caption',
+    contentCode.includes('function instagramArticleMeta') &&
+      contentCode.includes('reels|reel|p|tv'));
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));

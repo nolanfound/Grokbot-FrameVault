@@ -395,11 +395,17 @@
     return '';
   }
 
+  function padBase64(value) {
+    const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '');
+    const pad = normalized.length % 4;
+    return pad ? normalized + '='.repeat(4 - pad) : normalized;
+  }
+
   function decodeEfg(url) {
     try {
       const efg = new URL(url).searchParams.get('efg');
       if (!efg) return '';
-      const padded = efg.replace(/-/g, '+').replace(/_/g, '/');
+      const padded = padBase64(efg);
       const raw = typeof atob === 'function' ? atob(padded) : '';
       return String(raw || '').toLowerCase();
     } catch (_) {
@@ -407,19 +413,32 @@
     }
   }
 
-  function isInstagramVideoOnly(version) {
-    if (!version || typeof version !== 'object') return false;
-    if (version.has_audio === false || version.hasAudio === false) return true;
-    const url = String(version.url || '');
+  function isInstagramSegmentUrl(url) {
+    return /[?&](bytestart|byteend)=/i.test(String(url || ''));
+  }
+
+  function instagramStreamKind(url, version = null) {
+    if (!url || isInstagramSegmentUrl(url)) return 'segment';
+    if (version?.has_audio === false || version?.hasAudio === false) return 'video-only';
     const efg = decodeEfg(url);
-    if (/dash|video_only|vp9|bytevc1.*dash/.test(efg) && !/progressive|xpv_progressive/.test(efg)) {
-      return true;
-    }
-    if (/\/dash\//i.test(url) || /[?&]dl=0(?:&|$)/.test(url)) return true;
-    const type = Number(version.type);
-    // 101/102/103 are the historical progressive muxed tiers.
-    if (Number.isFinite(type) && type > 0 && type < 100) return true;
-    return false;
+    if (/dash|video_only/.test(efg) && !/progressive|xpv_progressive/.test(efg)) return 'video-only';
+    if (/\/dash\//i.test(url)) return 'video-only';
+    if (/progressive|xpv_progressive/.test(efg)) return 'muxed';
+    const type = Number(version?.type);
+    if ([101, 102, 103].includes(type)) return 'muxed';
+    if (!efg) return 'muxed';
+    return 'unknown';
+  }
+
+  function isInstagramVideoOnly(version) {
+    const kind = instagramStreamKind(version?.url, version);
+    return kind === 'video-only' || kind === 'segment';
+  }
+
+  function instagramProfileUsername() {
+    const reserved = new Set(['explore', 'reels', 'reel', 'p', 'tv', 'stories', 'accounts', 'direct', 'about', 'legal']);
+    const m = String(location.pathname || '').match(/^\/([A-Za-z0-9._]+)\/?/);
+    return m && !reserved.has(m[1].toLowerCase()) ? m[1] : '';
   }
 
   function instagramAuthor(obj, media) {
@@ -429,16 +448,15 @@
       obj?.user?.username ||
       obj?.owner?.username ||
       media?.caption?.user?.username ||
+      instagramProfileUsername() ||
       ''
     );
   }
 
-  function instagramCaption(obj, media) {
+  function instagramCaption(media) {
     return (
       textOf(media?.caption) ||
       textOf(media?.edge_media_to_caption?.edges?.[0]?.node) ||
-      textOf(obj?.caption) ||
-      textOf(obj?.edge_media_to_caption?.edges?.[0]?.node) ||
       ''
     );
   }
@@ -450,15 +468,22 @@
         ? obj.media
         : obj);
     const versions = Array.isArray(media.video_versions)
-      ? media.video_versions.filter((v) => typeof v?.url === 'string')
+      ? media.video_versions.filter((v) => typeof v?.url === 'string' && !isInstagramSegmentUrl(v.url))
       : [];
     const byArea = (a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0);
-    const muxed = versions.filter((v) => !isInstagramVideoOnly(v)).sort(byArea);
-    const videoOnly = versions.filter((v) => isInstagramVideoOnly(v)).sort(byArea);
+    const muxed = versions.filter((v) => instagramStreamKind(v.url, v) === 'muxed').sort(byArea);
+    const unknown = versions.filter((v) => instagramStreamKind(v.url, v) === 'unknown').sort(byArea);
+    const progressiveVideoUrl = typeof media.video_url === 'string' &&
+      !isInstagramSegmentUrl(media.video_url) &&
+      instagramStreamKind(media.video_url) !== 'video-only'
+      ? media.video_url
+      : '';
+    // Progressive muxed audio+video always outranks DASH/video-only, even
+    // when the DASH track has a higher resolution.
     const urls = dedupeUrls([
       ...muxed.map((v) => v.url),
-      ...(typeof media.video_url === 'string' ? [media.video_url] : []),
-      ...videoOnly.map((v) => v.url)
+      progressiveVideoUrl,
+      ...unknown.map((v) => v.url)
     ]);
     if (urls.length === 0) return null;
     const code = media.code || media.shortcode || obj.code || obj.shortcode || '';
@@ -474,7 +499,7 @@
       id: String(id),
       platform,
       author: author || 'instagram_author',
-      desc: instagramCaption(obj, media),
+      desc: instagramCaption(media),
       cover: normalizeUrl(cover),
       createTime: toEpochSeconds(media.taken_at ?? media.taken_at_timestamp ?? obj.taken_at),
       duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,

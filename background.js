@@ -43,11 +43,16 @@ function isPlaylistUrl(value) {
   }
 }
 
+function isRangedSegmentUrl(value) {
+  return /[?&](bytestart|byteend)=/i.test(String(value || ''));
+}
+
 function isAllowedMediaUrl(value) {
   try {
     const u = new URL(value);
     return u.protocol === 'https:' &&
       !isPlaylistUrl(value) &&
+      !isRangedSegmentUrl(value) &&
       ALLOWED_MEDIA_SUFFIXES.some((s) => hostMatches(u.hostname, s));
   } catch (_) {
     return false;
