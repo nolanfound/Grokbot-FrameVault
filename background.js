@@ -251,6 +251,30 @@ async function downloadCover(rawVideo, expectedPlatform = null, presetFilename =
   }
 }
 
+async function probeUrl(u) {
+  {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(u, {
+        credentials: 'include',
+        headers: { Range: 'bytes=0-1023' },
+        redirect: 'follow',
+        signal: controller.signal
+      });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.ok && !ct.startsWith('text/') && isAllowedMediaUrl(res.url || u)) {
+        return res.url || u;
+      }
+      return 'http-error';
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 async function pickWorkingUrl(video) {
   const candidates = video.urls;
   for (const u of candidates) {
@@ -374,41 +398,77 @@ function waitDownloadDone(downloadId, timeoutMs = 10 * 60 * 1000) {
   });
 }
 
+// Wait briefly for a download to fail fast (expired signed URL -> 403
+// HTML -> Chrome renames to .htm/.txt and interrupts). Large files stay
+// 'pending' past the grace window and count as started.
+function waitDownloadSettled(downloadId, graceMs = 5000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { cleanup(); resolve('pending'); }, graceMs);
+    const cleanup = () => { clearTimeout(timer); chrome.downloads.onChanged.removeListener(listener); };
+    const listener = (delta) => {
+      if (delta.id !== downloadId) return;
+      if (delta.state?.current === 'complete') { cleanup(); resolve('complete'); }
+      else if (delta.state?.current === 'interrupted') { cleanup(); resolve('interrupted'); }
+    };
+    chrome.downloads.onChanged.addListener(listener);
+    chrome.downloads.search({ id: downloadId }).then(([item]) => {
+      if (item?.state === 'complete') { cleanup(); resolve('complete'); }
+      else if (item?.state === 'interrupted') { cleanup(); resolve('interrupted'); }
+    }).catch(() => {});
+  });
+}
+
 async function downloadVideo(rawVideo, expectedPlatform = null) {
   const video = sanitizeVideo(rawVideo, expectedPlatform);
   if (!video) throw new Error('无法识别的视频地址');
-  const workingUrl = await pickWorkingUrl(video);
-  if (!workingUrl) throw new Error('视频地址不可用，请刷新页面后重试');
   const settings = await getDownloadSettings();
   const filename = buildFilename(video, settings.downloadDir);
-  downloadNamesByUrl.set(workingUrl, filename);
-  const downloadUrl = workingUrl;
-  downloadNamesByUrl.set(downloadUrl, filename);
-  try {
-    const downloadId = await chrome.downloads.download({
-      url: downloadUrl,
-      filename,
-      conflictAction: 'uniquify',
-      saveAs: settings.saveAs
-    });
-    if (downloadId != null) downloadNamesById.set(downloadId, filename);
-    if (downloadUrl !== workingUrl && downloadId != null) {
-      const done = await waitDownloadDone(downloadId);
-      if (!done) throw new Error('下载失败，文件未保存');
-    }
-    markDownloaded(video, filename);
-    if (settings.captionWithVideo) {
-      downloadCaption(video, filename).catch(() => {});
-    }
-    if (settings.coverWithVideo && video.cover) {
-      const coverName = filename.replace(/\.mp4$/, `_cover.${coverExtension(video.cover)}`);
-      downloadCover(video, expectedPlatform, coverName).catch(() => {});
-    }
-    return downloadId;
-  } catch (err) {
-    downloadNamesByUrl.delete(workingUrl);
-    throw err;
+  // Try candidates in quality order. Probe first; a candidate whose
+  // download interrupts fast (expired URL / HTML error page) falls
+  // through to the next candidate instead of landing as .htm/.txt.
+  const probed = [];
+  let httpErrors = 0;
+  for (const u of video.urls) {
+    const finalUrl = await probeUrl(u);
+    if (finalUrl === 'http-error') httpErrors++;
+    else if (finalUrl) probed.push(finalUrl);
   }
+  if (!probed.length && httpErrors === video.urls.length) {
+    throw new Error('直链已过期，请刷新页面后重试');
+  }
+  const attempts = probed.length ? probed : video.urls.slice(0, 1);
+  let lastError = null;
+  for (const downloadUrl of attempts) {
+    downloadNamesByUrl.set(downloadUrl, filename);
+    try {
+      const downloadId = await chrome.downloads.download({
+        url: downloadUrl,
+        filename,
+        conflictAction: 'uniquify',
+        saveAs: settings.saveAs
+      });
+      if (downloadId != null) downloadNamesById.set(downloadId, filename);
+      const settled = downloadId != null ? await waitDownloadSettled(downloadId) : 'interrupted';
+      if (settled === 'interrupted') {
+        lastError = new Error('下载失败，直链可能已过期，请刷新页面后重试');
+        continue;
+      }
+      markDownloaded(video, filename);
+      if (settings.captionWithVideo) {
+        downloadCaption(video, filename).catch(() => {});
+      }
+      if (settings.coverWithVideo && video.cover) {
+        const coverName = filename.replace(/\.mp4$/, `_cover.${coverExtension(video.cover)}`);
+        downloadCover(video, expectedPlatform, coverName).catch(() => {});
+      }
+      return downloadId;
+    } catch (err) {
+      lastError = err;
+    } finally {
+      downloadNamesByUrl.delete(downloadUrl);
+    }
+  }
+  throw lastError || new Error('视频地址不可用，请刷新页面后重试');
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
