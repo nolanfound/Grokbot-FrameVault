@@ -247,6 +247,8 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
     downloads: {
       onDeterminingFilename: { addListener(fn) { listeners.filename = fn; } },
+      onChanged: { addListener() {}, removeListener() {} },
+      search: async () => [{ state: 'complete' }],
       download: async (opts) => { downloads.push(opts); return 1; }
     },
     storage: {
@@ -559,7 +561,7 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
-  ok('manifest: MV3 + version', manifest.manifest_version === 3 && manifest.version === '2.2.0');
+  ok('manifest: MV3 + version', manifest.manifest_version === 3 && manifest.version === '2.2.1');
   ok('manifest: no all_urls', !JSON.stringify(manifest).includes('<all_urls>'));
   ok('manifest: no activeTab', !manifest.permissions.includes('activeTab'));
   const files = [
