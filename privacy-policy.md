@@ -1,4 +1,4 @@
-# 影匣 YingXia 隐私政策 / Privacy Policy
+# 影匣 FrameVault 隐私政策 / Privacy Policy
 
 生效日期 / Effective date: 2026-12-29
 
@@ -12,7 +12,7 @@
 
 ### 概述
 
-影匣（YingXia）是一款免费、开源的 Chrome 扩展，用于在抖音、TikTok、小红书、Instagram、LinkedIn网页版保存用户自己拥有权利或已获授权保存的视频。它完全在用户浏览器本地运行：没有账号、没有后端服务器、没有追踪或分析工具，也不内置任何 API key。开发者不收集、不接收、不出售任何用户数据。
+影匣（FrameVault）是一款免费、开源的 Chrome 扩展，用于在抖音、TikTok、小红书、Instagram、LinkedIn网页版保存用户自己拥有权利或已获授权保存的视频。它完全在用户浏览器本地运行：没有账号、没有后端服务器、没有追踪或分析工具，也不内置任何 API key。开发者不收集、不接收、不出售任何用户数据。
 
 ### 处理的数据
 
@@ -60,11 +60,11 @@
 
 ### Overview
 
-YingXia is a free, open-source Chrome extension for saving videos you own or have permission to save from the web versions of Douyin, TikTok, Xiaohongshu, Instagram and LinkedIn. It runs entirely inside your browser: no account, no backend server, no tracking or analytics, and no built-in API keys. The developer does not collect, receive, or sell any user data.
+FrameVault is a free, open-source Chrome extension for saving videos you own or have permission to save from the web versions of Douyin, TikTok, Xiaohongshu, Instagram and LinkedIn. It runs entirely inside your browser: no account, no backend server, no tracking or analytics, and no built-in API keys. The developer does not collect, receive, or sell any user data.
 
 ### Data handled
 
-To provide the download feature, YingXia processes the following "website content" locally: the title/description, author nickname, cover image URL and direct video link of videos on the current page. This data comes from content the page itself has already loaded (the page's own API responses and initial state).
+To provide the download feature, FrameVault processes the following "website content" locally: the title/description, author nickname, cover image URL and direct video link of videos on the current page. This data comes from content the page itself has already loaded (the page's own API responses and initial state).
 
 - Where it is processed: only in your browser. The captured video list is kept in the current tab's session storage and is cleared when the tab or browser closes.
 - Download settings (custom subfolder, save-as prompt) are kept in the browser's local storage and read only by the extension itself.
@@ -78,9 +78,9 @@ When a video file is downloaded, your browser requests it directly from the plat
 - `sidePanel`: shows the side-panel video list for preview and batch download.
 - `storage`: stores your download settings and the current tab's captured-list session cache.
 - `declarativeNetRequestWithHostAccess`: sets the Referer header only on requests to the Douyin/TikTok/Xiaohongshu CDNs; without it, the CDNs refuse the download. No other requests are modified or intercepted.
-- `host_permissions`: limited to Douyin, TikTok, Xiaohongshu, Instagram and LinkedIn and their CDN domains (including douyinvod, douyincdn, douyinpic, byteimg, bytevcloudapi, zjcdn, toutiaovod, tiktokv, tiktokcdn, tiktokcdn-us, muscdn, byteoversea, ibytedtos, xhscdn, cdninstagram, licdn, etc.), used to show download buttons on those pages, read video information the page has loaded, and download files from the CDNs. YingXia does not access any other websites.
+- `host_permissions`: limited to Douyin, TikTok, Xiaohongshu, Instagram and LinkedIn and their CDN domains (including douyinvod, douyincdn, douyinpic, byteimg, bytevcloudapi, zjcdn, toutiaovod, tiktokv, tiktokcdn, tiktokcdn-us, muscdn, byteoversea, ibytedtos, xhscdn, cdninstagram, licdn, etc.), used to show download buttons on those pages, read video information the page has loaded, and download files from the CDNs. FrameVault does not access any other websites.
 
-### What YingXia does not do
+### What FrameVault does not do
 
 - It does not bypass paywalls, login restrictions or DRM. Content that requires sign-in must be accessed by signing in on the site yourself first.
 - It does not support YouTube.
@@ -91,7 +91,7 @@ When a video file is downloaded, your browser requests it directly from the plat
 Because all data stays in your browser, you control it completely:
 
 - Clear the list in the side panel or close the tab to remove the captured-list cache.
-- Remove YingXia from Chrome's extensions page to delete its local settings and all local data.
+- Remove FrameVault from Chrome's extensions page to delete its local settings and all local data.
 - Questions about this policy: contact the developer at the address above.
 
 ### Changes to this policy
@@ -100,4 +100,4 @@ If this policy changes, the updated version will be published on this page with 
 
 ### Disclaimer
 
-YingXia is an independent tool and is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu, Instagram, LinkedIn or their parent companies. Platform names are used only to describe compatibility. Only save content you own or have permission to save.
+FrameVault is an independent tool and is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu, Instagram, LinkedIn or their parent companies. Platform names are used only to describe compatibility. Only save content you own or have permission to save.
