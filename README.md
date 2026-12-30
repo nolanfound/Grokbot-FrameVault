@@ -1,4 +1,4 @@
-# 影匣 YingXia
+# 影匣 FrameVault
 
 抖音 / TikTok / 小红书 / Instagram / LinkedIn网页版视频下载助手。免费、开源、纯本地运行。
 A video saver for the web versions of Douyin, TikTok, Xiaohongshu, Instagram and LinkedIn. Free, open source, fully local.
@@ -84,19 +84,19 @@ Open the link above and click "Add to Chrome". Updates are automatic.
 1. Download this repository (Code → Download ZIP, or `git clone`).
 2. Open `chrome://extensions/` in Chrome and enable Developer mode (top right).
 3. Click "Load unpacked" and select the extension folder containing `manifest.json`.
-4. Pin the YingXia icon to the toolbar for quick side-panel access.
+4. Pin the FrameVault icon to the toolbar for quick side-panel access.
 
 ### Usage
 
 1. Open the web version of Douyin, TikTok or Xiaohongshu, and sign in with your own account if the site requires it.
 2. Browse or play videos. Click the download button on a card to save a single video, or use the on-page button to save the currently playing video.
-3. Click the YingXia toolbar icon to open the side panel, select videos, and batch-download. Download subfolder and save-as options live in the side-panel settings.
+3. Click the FrameVault toolbar icon to open the side panel, select videos, and batch-download. Download subfolder and save-as options live in the side-panel settings.
 
 ### How it works and privacy
 
-YingXia reads data the page itself has already loaded (the page's own API responses and initial state), extracts the direct video link, and downloads it locally. Everything happens in your browser: the captured list lives only in the current tab's session cache, and settings live only in local storage. Nothing is uploaded or sold, and nothing is used for advertising. See the [privacy policy](privacy-policy.md).
+FrameVault reads data the page itself has already loaded (the page's own API responses and initial state), extracts the direct video link, and downloads it locally. Everything happens in your browser: the captured list lives only in the current tab's session cache, and settings live only in local storage. Nothing is uploaded or sold, and nothing is used for advertising. See the [privacy policy](privacy-policy.md).
 
-YingXia does not bypass paywalls, login restrictions or DRM, and does not support YouTube. Only save content you own or have permission to save, and follow each platform's terms of service and copyright law.
+FrameVault does not bypass paywalls, login restrictions or DRM, and does not support YouTube. Only save content you own or have permission to save, and follow each platform's terms of service and copyright law.
 
 ### Development
 
@@ -109,4 +109,4 @@ YingXia does not bypass paywalls, login restrictions or DRM, and does not suppor
 
 ### Disclaimer
 
-YingXia is an independent tool and is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu, Instagram, LinkedIn or their parent companies. Platform names are used only to describe compatibility. Rights to downloaded content belong to the original creators and platforms; users are responsible for ensuring their use is lawful. Whether a video can be saved, and the quality of the saved file, depend on what the page provides at the time; no additional guarantee is made.
+FrameVault is an independent tool and is not affiliated with or endorsed by Douyin, TikTok, Xiaohongshu, Instagram, LinkedIn or their parent companies. Platform names are used only to describe compatibility. Rights to downloaded content belong to the original creators and platforms; users are responsible for ensuring their use is lawful. Whether a video can be saved, and the quality of the saved file, depend on what the page provides at the time; no additional guarantee is made.
