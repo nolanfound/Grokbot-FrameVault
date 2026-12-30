@@ -275,7 +275,7 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     }
   };
   const sandbox = {
-    console, setTimeout, clearTimeout, URL, chrome, AbortController,
+    console, setTimeout, clearTimeout, URL, chrome, AbortController, TextEncoder, btoa, atob,
     fetch: async (url) => ({
       ok: true,
       url,
@@ -320,7 +320,9 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     coverDl && coverDl.filename === downloads[0].filename.replace(/\.mp4$/, '_cover.jpg'));
   ok('background: caption txt paired name',
     captionDl && captionDl.filename === downloads[0].filename.replace(/\.mp4$/, '.txt'));
-  const captionText = captionDl ? decodeURIComponent(captionDl.url.split(',')[1]) : '';
+  const captionText = captionDl?.url?.includes(';base64,')
+    ? Buffer.from(captionDl.url.split(';base64,')[1], 'base64').toString('utf8')
+    : '';
   ok('background: caption contains desc and clean link',
     captionText.includes('充气桨板测评') &&
     captionText.includes('https://www.xiaohongshu.com/explore/65a1b2c3d4e5f60718293a4b') &&
@@ -1503,6 +1505,100 @@ function makeLinkedInFeedDocument({ withPlayerSources = true, resourceUrl = '' }
       downloads[1].url === 'https://v3-dy.douyinvod.com/working.mp4');
   ok('background: downloadVideo erases the interrupted candidate from Chrome history',
     erased.some((query) => query.id === 1) && erased.every((query) => query.id === 1));
+}
+
+// ---- Caption filename, UTF-8 BOM/base64, and canonical permalinks ----
+{
+  const listeners = {};
+  const downloads = [];
+  let suggested = null;
+  const chrome = {
+    runtime: {
+      id: 'test-extension',
+      onMessage: { addListener(fn) { listeners.message = fn; } },
+      sendMessage: async () => {}
+    },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    downloads: {
+      onDeterminingFilename: { addListener(fn) { listeners.filename = fn; } },
+      onChanged: { addListener() {}, removeListener() {} },
+      search: async () => [{ state: 'complete' }],
+      download: async (opts) => {
+        downloads.push(opts);
+        const id = downloads.length;
+        listeners.filename?.(
+          { id, url: opts.url, finalUrl: opts.url, byExtensionId: 'test-extension' },
+          (result) => { suggested = result; }
+        );
+        return id;
+      }
+    },
+    storage: {
+      local: {
+        get: async () => ({
+          downloadDir: '影匣/{platform}/{author}', saveAs: false,
+          coverWithVideo: false, captionWithVideo: true
+        }),
+        set: async () => {},
+        remove: async () => {}
+      },
+      session: { get: async () => ({}), set: async () => {} }
+    },
+    tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } }
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, URL, chrome, AbortController, TextEncoder, btoa, atob,
+    fetch: async (url) => ({ ok: true, url, headers: { get: () => 'video/mp4' } })
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(backgroundCode, sandbox);
+  const call = (msg, from) => new Promise((resolve) => listeners.message(msg, from, resolve));
+
+  ok('background: canonicalVideoUrl rebuilds Douyin feed URLs into /video/<id>',
+    vm.runInContext(
+      "canonicalVideoUrl({ platform: 'douyin', id: '7701634197521417142', pageUrl: 'https://www.douyin.com/jingxuan' })",
+      sandbox
+    ) === 'https://www.douyin.com/video/7701634197521417142');
+  ok('background: canonicalVideoUrl keeps specific permalinks intact',
+    vm.runInContext(
+      "canonicalVideoUrl({ platform: 'douyin', id: '7701634197521417142', pageUrl: 'https://www.douyin.com/video/7701634197521417142' })",
+      sandbox
+    ) === 'https://www.douyin.com/video/7701634197521417142' &&
+    vm.runInContext(
+      "canonicalVideoUrl({ platform: 'xiaohongshu', id: '65a1b2c3d4e5f60718293a4b', pageUrl: 'https://www.xiaohongshu.com/explore/65a1b2c3d4e5f60718293a4b' })",
+      sandbox
+    ) === 'https://www.xiaohongshu.com/explore/65a1b2c3d4e5f60718293a4b');
+
+  const result = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '7701634197521417142',
+      platform: 'douyin',
+      author: '@我是涛',
+      desc: '中文文案 caption 测试',
+      url: 'https://v3-dy.douyinvod.com/working.mp4',
+      urls: ['https://v3-dy.douyinvod.com/working.mp4'],
+      pageUrl: 'https://www.douyin.com/jingxuan'
+    }
+  }, { tab: { id: 11, url: 'https://www.douyin.com/jingxuan' } });
+  await tick();
+  const videoDl = downloads.find((d) => d.filename.endsWith('.mp4'));
+  const captionDl = downloads.find((d) => d.filename.endsWith('.txt'));
+  const captionText = captionDl?.url?.includes(';base64,')
+    ? Buffer.from(captionDl.url.split(';base64,')[1], 'base64').toString('utf8')
+    : '';
+  ok('background: downloadCaption keeps the video stem for the .txt filename',
+    result.ok === true && videoDl && captionDl &&
+      captionDl.filename === videoDl.filename.replace(/\.mp4$/, '.txt'));
+  ok('background: downloadCaption registers the .txt name for onDeterminingFilename',
+    suggested?.filename === captionDl?.filename);
+  ok('background: downloadCaption uses base64 UTF-8 with BOM',
+    captionDl?.url.startsWith('data:text/plain;charset=utf-8;base64,') &&
+      captionText.charCodeAt(0) === 0xFEFF &&
+      captionText.includes('中文文案 caption 测试') &&
+      captionText.includes('https://www.douyin.com/video/7701634197521417142') &&
+      !captionText.includes('https://www.douyin.com/jingxuan'));
 }
 
 console.log(`\n${passed} tests passed`);

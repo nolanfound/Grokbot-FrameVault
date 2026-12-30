@@ -85,6 +85,37 @@ function cleanPageUrl(value, platform) {
   }
 }
 
+function isSpecificVideoPageUrl(value) {
+  return /\/video\/|\/note\/|\/explore\/[0-9a-f]{24}|\/discovery\/item\/|\/reel\/|\/reels\/|\/p\/|\/posts\/|\/feed\/update\//i
+    .test(String(value || ''));
+}
+
+function canonicalVideoUrl(video) {
+  const pageUrl = typeof video?.pageUrl === 'string' ? video.pageUrl : '';
+  if (pageUrl && isSpecificVideoPageUrl(pageUrl)) return pageUrl;
+  const id = String(video?.id || '');
+  if (video?.platform === 'douyin' && /^\d+$/.test(id)) {
+    return `https://www.douyin.com/video/${id}`;
+  }
+  if (video?.platform === 'xiaohongshu' && /^[0-9a-f]{24}$/i.test(id)) {
+    return `https://www.xiaohongshu.com/explore/${id}`;
+  }
+  if (video?.platform === 'tiktok' && /^\d+$/.test(id)) {
+    return `https://www.tiktok.com/video/${id}`;
+  }
+  return pageUrl;
+}
+
+function captionDataUrl(text) {
+  const bytes = new TextEncoder().encode(`\uFEFF${text}`);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return `data:text/plain;charset=utf-8;base64,${btoa(binary)}`;
+}
+
 function sanitizeVideo(raw, expectedPlatform) {
   if (!raw || typeof raw !== 'object') return null;
   const platform = PLATFORM_LABEL[raw.platform] ? raw.platform : expectedPlatform;
@@ -416,26 +447,33 @@ async function downloadCaption(video, videoFilename) {
   const date = video.createTime
     ? new Date(video.createTime * 1000).toLocaleString('zh-CN', { hour12: false })
     : '';
+  const pageUrl = canonicalVideoUrl(video);
   const lines = [
     `标题/文案：${video.desc || ''}`,
     `作者：${video.author || ''}`,
     `平台：${video.platform}`,
     date ? `发布时间：${date}` : '',
-    video.pageUrl ? `原链接：${video.pageUrl}` : '',
+    pageUrl ? `原链接：${pageUrl}` : '',
     `视频ID：${video.id}`,
     `下载时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`
   ].filter(Boolean);
   const text = lines.join('\n') + '\n';
   const filename = videoFilename.replace(/\.mp4$/, '.txt');
-  // Blob URL: data: URLs intermittently fail in chrome.downloads
-  // ("File wasn't available on site").
-  let url;
+  // MV3 service workers have no URL.createObjectURL. Use a base64 data URL
+  // and register the filename so onDeterminingFilename can suggest it;
+  // Chrome otherwise ignores options.filename for data: URLs.
+  const url = captionDataUrl(text);
+  downloadNamesByUrl.set(url, filename);
   try {
-    url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-  } catch (_) {
-    url = 'data:text/plain;charset=utf-8,' + encodeURIComponent(text);
+    const downloadId = await chrome.downloads.download({
+      url, filename, conflictAction: 'uniquify', saveAs: false
+    });
+    if (downloadId != null) downloadNamesById.set(downloadId, filename);
+    return downloadId;
+  } catch (err) {
+    downloadNamesByUrl.delete(url);
+    throw err;
   }
-  await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
 }
 
 
