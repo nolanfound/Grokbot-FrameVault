@@ -34,5 +34,5 @@ Goal: support as many video platforms as practical while staying small.
 
 - Batch image download from arbitrary websites (not the supported video
   platforms): user confirmed this is a separate-extension idea, not part of
-  YingXia, because it needs broad host access. Parked for now; revisit only
+  FrameVault, because it needs broad host access. Parked for now; revisit only
   when the user asks.
