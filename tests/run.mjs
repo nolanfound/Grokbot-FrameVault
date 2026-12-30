@@ -1407,4 +1407,102 @@ function makeLinkedInFeedDocument({ withPlayerSources = true, resourceUrl = '' }
     /'cdninstagram.com', 'fbcdn.net', 'instagram.com'/.test(bg));
 }
 
+// ---- probeUrl rejects HTML error pages; downloadVideo erases failed candidates ----
+{
+  const listeners = {};
+  const chrome = {
+    runtime: {
+      id: 'test-extension',
+      onMessage: { addListener(fn) { listeners.message = fn; } },
+      sendMessage: async () => {}
+    },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    downloads: {
+      onDeterminingFilename: { addListener() {} },
+      onChanged: { addListener() {}, removeListener() {} },
+      search: async () => [{ state: 'complete' }],
+      download: async () => 1,
+      erase: async () => []
+    },
+    storage: {
+      local: { get: async () => ({}), set: async () => {}, remove: async () => {} },
+      session: { get: async () => ({}), set: async () => {} }
+    },
+    tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } }
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, URL, chrome, AbortController,
+    fetch: async (url) => ({
+      ok: true,
+      url,
+      headers: { get: (name) => String(name).toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : '' }
+    })
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(backgroundCode, sandbox);
+  const probed = await vm.runInContext(
+    "probeUrl('https://v3-dy.douyinvod.com/expired.mp4')",
+    sandbox
+  );
+  ok('background: probeUrl rejects text/html responses as http-error', probed === 'http-error');
+}
+
+{
+  const listeners = {};
+  const downloads = [];
+  const erased = [];
+  let nextId = 1;
+  const chrome = {
+    runtime: {
+      id: 'test-extension',
+      onMessage: { addListener(fn) { listeners.message = fn; } },
+      sendMessage: async () => {}
+    },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    downloads: {
+      onDeterminingFilename: { addListener() {} },
+      onChanged: { addListener() {}, removeListener() {} },
+      search: async ({ id }) => [{ id, state: id === 1 ? 'interrupted' : 'complete' }],
+      download: async (opts) => { downloads.push(opts); return nextId++; },
+      erase: async (query) => { erased.push(query); return [query.id]; }
+    },
+    storage: {
+      local: {
+        get: async () => ({ downloadDir: '影匣/{platform}/{author}', saveAs: false, coverWithVideo: false, captionWithVideo: false }),
+        set: async () => {},
+        remove: async () => {}
+      },
+      session: { get: async () => ({}), set: async () => {} }
+    },
+    tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } }
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, URL, chrome, AbortController,
+    fetch: async (url) => ({ ok: true, url, headers: { get: () => 'video/mp4' } })
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(backgroundCode, sandbox);
+  const call = (msg, from) => new Promise((resolve) => listeners.message(msg, from, resolve));
+  const result = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '7300000000000000001',
+      platform: 'douyin',
+      author: '山东鋆珩玻璃',
+      url: 'https://v3-dy.douyinvod.com/expired.mp4',
+      urls: [
+        'https://v3-dy.douyinvod.com/expired.mp4',
+        'https://v3-dy.douyinvod.com/working.mp4'
+      ]
+    }
+  }, { tab: { id: 9, url: 'https://www.douyin.com/video/7300000000000000001' } });
+  ok('background: downloadVideo retries the next candidate after an interrupted HTML/CDN failure',
+    result.ok === true && downloads.length === 2 &&
+      downloads[1].url === 'https://v3-dy.douyinvod.com/working.mp4');
+  ok('background: downloadVideo erases the interrupted candidate from Chrome history',
+    erased.some((query) => query.id === 1) && erased.every((query) => query.id === 1));
+}
+
 console.log(`\n${passed} tests passed`);

@@ -318,7 +318,11 @@ async function probeUrl(u) {
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (ct.includes('mpegurl') || ct.includes('m3u8')) return 'http-error';
-      if (res.ok && !ct.startsWith('text/') && isAllowedMediaUrl(res.url || u)) {
+      // CDN error pages often come back as HTML; Chrome would save those as .htm.
+      if (ct.includes('text/html') || ct.includes('application/xhtml') || ct.startsWith('text/')) {
+        return 'http-error';
+      }
+      if (res.ok && isAllowedMediaUrl(res.url || u)) {
         return res.url || u;
       }
       return 'http-error';
@@ -495,7 +499,16 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
   }
   const attempts = probed.length ? probed : video.urls.slice(0, 1);
   let lastError = null;
-  for (const downloadUrl of attempts) {
+  const failedIds = [];
+  const erasedIds = new Set();
+  const eraseFailedDownload = async (failedId) => {
+    if (failedId == null || erasedIds.has(failedId)) return;
+    erasedIds.add(failedId);
+    await chrome.downloads.erase({ id: failedId }).catch(() => {});
+    downloadNamesById.delete(failedId);
+  };
+  for (let i = 0; i < attempts.length; i++) {
+    const downloadUrl = attempts[i];
     downloadNamesByUrl.set(downloadUrl, filename);
     try {
       const downloadId = await chrome.downloads.download({
@@ -508,8 +521,14 @@ async function downloadVideo(rawVideo, expectedPlatform = null) {
       const settled = downloadId != null ? await waitDownloadSettled(downloadId) : 'interrupted';
       if (settled === 'interrupted') {
         lastError = new Error('下载失败，直链可能已过期，请刷新页面后重试');
+        if (downloadId != null) {
+          failedIds.push(downloadId);
+          // Keep the last failed attempt only when every candidate failed.
+          if (i < attempts.length - 1) await eraseFailedDownload(downloadId);
+        }
         continue;
       }
+      for (const failedId of failedIds) await eraseFailedDownload(failedId);
       markDownloaded(video, filename);
       if (settings.captionWithVideo) {
         downloadCaption(video, filename).catch(() => {});
