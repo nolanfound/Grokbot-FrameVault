@@ -131,12 +131,21 @@
     return out.startsWith('https://') ? out : '';
   }
 
+  function isPlaylistUrl(u) {
+    try {
+      const path = new URL(u).pathname.toLowerCase();
+      return path.endsWith('.m3u8') || path.includes('.m3u8');
+    } catch (_) {
+      return /\.m3u8(\?|#|$)/i.test(String(u || ''));
+    }
+  }
+
   function dedupeUrls(raw) {
     const unique = [];
     const seen = new Set();
     for (const u of raw) {
       const nu = normalizeUrl(u);
-      if (nu && !seen.has(nu)) {
+      if (nu && !isPlaylistUrl(nu) && !seen.has(nu)) {
         seen.add(nu);
         unique.push(nu);
       }
@@ -247,7 +256,7 @@
     }
     if (!media && video?.mediaV2 && typeof video.mediaV2 === 'object') media = video.mediaV2;
     const originKey = video?.consumer?.originVideoKey || video?.consumer?.origin_video_key;
-    const originUrls = originKey
+    const originUrls = originKey && !/\.m3u8(\?|#|$)/i.test(String(originKey))
       ? [`https://sns-video-bd.xhscdn.com/${String(originKey).replace(/^\/+/, '')}`]
       : [];
     const stream = media?.stream;
@@ -272,8 +281,9 @@
           Number(item.audioBitrate || item.audio_bitrate || 0) > 0;
         const area = (Number(item.width) || 0) * (Number(item.height) || 0);
         const bitrate = Number(item.videoBitrate || item.video_bitrate || item.avgBitrate || 0);
-        const isMp4 = String(item.format || '').toLowerCase().includes('mp4') ||
-          urls[0].includes('.mp4');
+        const format = String(item.format || '').toLowerCase();
+        if (format.includes('m3u8') || format.includes('hls')) continue;
+        const isMp4 = format.includes('mp4') || urls[0].includes('.mp4');
         const score =
           (hasAudio ? 1e12 : 0) +
           (isMp4 ? 1e11 : 0) +
@@ -367,12 +377,21 @@
   }
 
   function toInstagramVideoObj(obj) {
-    const media = obj.media && Array.isArray(obj.media.video_versions) ? obj.media : obj;
-    if (!Array.isArray(media.video_versions) || media.video_versions.length === 0) return null;
-    const versions = [...media.video_versions]
-      .filter((v) => typeof v?.url === 'string')
-      .sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0));
-    const urls = dedupeUrls(versions.map((v) => v.url));
+    const media = obj.shortcode_media && typeof obj.shortcode_media === 'object'
+      ? obj.shortcode_media
+      : (obj.media && (Array.isArray(obj.media.video_versions) || typeof obj.media.video_url === 'string')
+        ? obj.media
+        : obj);
+    let urls = [];
+    if (Array.isArray(media.video_versions) && media.video_versions.length > 0) {
+      const versions = [...media.video_versions]
+        .filter((v) => typeof v?.url === 'string')
+        .sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0));
+      urls = dedupeUrls(versions.map((v) => v.url));
+    }
+    if (urls.length === 0 && typeof media.video_url === 'string') {
+      urls = dedupeUrls([media.video_url]);
+    }
     if (urls.length === 0) return null;
     const code = media.code || media.shortcode || '';
     const id = code || media.pk || media.id;
@@ -542,9 +561,9 @@
       if (obj.noteCard || obj.note_card) consider(obj);
       if (isXhs && obj.type === 'video' && (obj.noteId || obj.note_id || obj.id)) consider(obj);
       if (isNewPlatform && (
-        obj.video_versions ||
+        obj.video_versions || obj.video_url || obj.shortcode_media ||
         obj.progressiveStreams || obj.streamingLocations || obj.playerParams ||
-        obj.videoPlayMetadata || obj.media?.video_versions
+        obj.videoPlayMetadata || obj.media?.video_versions || obj.media?.video_url
       )) consider(obj);
       if (Array.isArray(obj)) {
         for (let i = 0; i < obj.length && i < 300; i++) walk(obj[i], depth + 1);

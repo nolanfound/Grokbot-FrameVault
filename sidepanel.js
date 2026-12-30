@@ -62,8 +62,18 @@ if (detailResolveRiskyCheckbox) {
   });
 }
 
+function syncPreviewOffset() {
+  const header = document.querySelector('.header');
+  if (!header) return;
+  document.documentElement.style.setProperty(
+    '--yx-header-offset',
+    `${Math.ceil(header.getBoundingClientRect().height)}px`
+  );
+}
+
 document.getElementById('settings-toggle').addEventListener('click', () => {
   settingsPanel.classList.toggle('hidden');
+  syncPreviewOffset();
 });
 
 document.getElementById('save-settings-btn').addEventListener('click', async () => {
@@ -80,6 +90,12 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
 });
 
 loadSettings();
+syncPreviewOffset();
+window.addEventListener('resize', syncPreviewOffset);
+if (typeof ResizeObserver === 'function') {
+  const headerEl = document.querySelector('.header');
+  if (headerEl) new ResizeObserver(syncPreviewOffset).observe(headerEl);
+}
 
 async function getActiveTabId() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

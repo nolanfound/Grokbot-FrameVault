@@ -1,6 +1,6 @@
 #yx-floating {
   position: fixed;
-  right: 20px;
+  right: max(40px, calc(20px + env(safe-area-inset-right, 0px)));
   bottom: 24px;
   z-index: 999999;
   display: flex;
@@ -62,7 +62,7 @@
 
 #yx-toast {
   position: fixed;
-  right: 20px;
+  right: max(40px, calc(20px + env(safe-area-inset-right, 0px)));
   bottom: 118px;
   z-index: 999999;
   max-width: 300px;

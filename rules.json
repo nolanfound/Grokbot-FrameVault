@@ -389,5 +389,97 @@
         "other"
       ]
     }
+  },
+  {
+    "id": 18,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "toutiaocdn.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 19,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "snssdk.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 20,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.tiktok.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "tiktokcdn-eu.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 21,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.instagram.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "fbcdn.net",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
   }
 ]

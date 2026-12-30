@@ -558,12 +558,264 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
 }
 
 
+// ---- TikTok EU CDN capture ----
+{
+  const payload = { itemList: [{
+    id: '7300000000000000002', desc: 'eu cdn', author: { uniqueId: 'euuser' },
+    video: { duration: 12, playAddr: 'https://v45.tiktokcdn-eu.com/video.mp4' }
+  }] };
+  const { sandbox, messages } = loadInject({ hostname: 'www.tiktok.com', pathname: '/foryou', fetchPayload: payload });
+  await sandbox.fetch('https://www.tiktok.com/api/recommend/item_list/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('tiktok: eu cdn captured', v?.url === 'https://v45.tiktokcdn-eu.com/video.mp4');
+}
+
+// ---- Douyin snssdk / toutiaocdn capture ----
+{
+  const payload = { aweme_list: [{
+    aweme_id: '7300000000000000001', desc: 'snssdk', author: { nickname: 'a' },
+    video: { play_addr: { url_list: [
+      'https://aweme.snssdk.com/aweme/v1/play/?video_id=x',
+      'https://v9-dy.toutiaocdn.com/video.mp4'
+    ] } }
+  }] };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.douyin.com', pathname: '/jingxuan', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.douyin.com/aweme/v1/web/tab/feed/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('douyin: snssdk and toutiaocdn captured',
+    Boolean(v) && v.urls.some((u) => u.includes('snssdk.com')) &&
+    v.urls.some((u) => u.includes('toutiaocdn.com')));
+}
+
+// ---- Instagram GraphQL video_url fallback ----
+{
+  const payload = { data: { shortcode_media: {
+    shortcode: 'CvideoUrlOnly',
+    video_url: 'https://instagram.fsaw2-2.fna.fbcdn.net/o1/v.mp4',
+    display_url: 'https://instagram.fsaw2-3.fna.fbcdn.net/cover.jpg',
+    owner: { username: 'gqluser' },
+    edge_media_to_caption: { edges: [{ node: { text: 'gql caption' } }] },
+    video_duration: 12, taken_at_timestamp: 1767000000, is_video: true
+  } } };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.instagram.com', pathname: '/reel/CvideoUrlOnly/', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.instagram.com/graphql/query/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('instagram: graphql video_url fallback',
+    v?.url === 'https://instagram.fsaw2-2.fna.fbcdn.net/o1/v.mp4' &&
+    v.id === 'CvideoUrlOnly' && v.author === 'gqluser');
+}
+
+// ---- Instagram video_versions still wins over video_url ----
+{
+  const payload = { items: [{
+    code: 'CbothFields',
+    user: { username: 'both' },
+    video_url: 'https://scontent.cdninstagram.com/low.mp4',
+    video_versions: [
+      { url: 'https://scontent.cdninstagram.com/small.mp4', width: 360, height: 640 },
+      { url: 'https://scontent.cdninstagram.com/large.mp4', width: 720, height: 1280 }
+    ]
+  }] };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.instagram.com', pathname: '/reels/', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.instagram.com/api/v1/clips/home/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('instagram: video_versions preferred over video_url',
+    v?.url === 'https://scontent.cdninstagram.com/large.mp4');
+}
+
+// ---- Xiaohongshu m3u8 is not treated as a direct MP4 ----
+{
+  const payload = { data: { items: [{
+    id: '65a1b2c3d4e5f60718293a4d',
+    note_card: {
+      note_id: '65a1b2c3d4e5f60718293a4d', type: 'video', display_title: 'hls',
+      user: { nickname: 'x' },
+      video: { media: { stream: { h264: [{
+        masterUrl: 'https://sns-video-al.xhscdn.com/stream/feed.m3u8',
+        format: 'm3u8', audioChannels: 1
+      }] } } }
+    }
+  }] } };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.xiaohongshu.com', pathname: '/explore', fetchPayload: payload
+  });
+  await sandbox.fetch('https://edith.xiaohongshu.com/api/sns/web/v1/homefeed');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('xiaohongshu: m3u8-only note is not a direct mp4 url',
+    !v || (!v.url && v.needsResolve === true) || !(v.urls || []).some((u) => u.includes('.m3u8')));
+}
+
+{
+  const payload = { data: { items: [{
+    id: '65a1b2c3d4e5f60718293a4e',
+    note_card: {
+      note_id: '65a1b2c3d4e5f60718293a4e', type: 'video', display_title: 'mixed',
+      user: { nickname: 'x' },
+      video: { media: { stream: {
+        hls: [{ masterUrl: 'https://sns-video-al.xhscdn.com/stream/feed.m3u8', format: 'm3u8' }],
+        h264: [{ masterUrl: 'https://sns-video-al.xhscdn.com/stream/feed.mp4', format: 'mp4', audioChannels: 1 }]
+      } } }
+    }
+  }] } };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.xiaohongshu.com', pathname: '/explore', fetchPayload: payload
+  });
+  await sandbox.fetch('https://edith.xiaohongshu.com/api/sns/web/v1/homefeed');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('xiaohongshu: progressive mp4 preferred over m3u8',
+    v?.url === 'https://sns-video-al.xhscdn.com/stream/feed.mp4' &&
+    !(v.urls || []).some((u) => u.includes('.m3u8')));
+}
+
+// ---- Background whitelist + Windows filename rules ----
+{
+  const listeners = {};
+  const downloads = [];
+  const chrome = {
+    runtime: {
+      id: 'test-extension',
+      onMessage: { addListener(fn) { listeners.message = fn; } },
+      sendMessage: async () => {}
+    },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    downloads: {
+      onDeterminingFilename: { addListener(fn) { listeners.filename = fn; } },
+      onChanged: { addListener() {}, removeListener() {} },
+      search: async () => [{ state: 'complete' }],
+      download: async (opts) => { downloads.push(opts); return downloads.length; }
+    },
+    storage: {
+      local: {
+        get: async () => ({ downloadDir: '影匣/{platform}/{author}', saveAs: false }),
+        set: async () => {},
+        remove: async () => {}
+      },
+      session: { get: async () => ({}), set: async () => {} }
+    },
+    tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } }
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, URL, chrome, AbortController,
+    fetch: async (url) => ({
+      ok: true, url, headers: { get: () => 'video/mp4' }
+    })
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(backgroundCode, sandbox);
+  const call = (msg, from) => new Promise((resolve) => listeners.message(msg, from, resolve));
+
+  ok('background: tiktokcdn-eu allowed',
+    vm.runInContext("isAllowedMediaUrl('https://v45.tiktokcdn-eu.com/video.mp4')", sandbox) === true);
+  ok('background: snssdk play url allowed',
+    vm.runInContext("isAllowedMediaUrl('https://aweme.snssdk.com/aweme/v1/play/?video_id=x')", sandbox) === true);
+  ok('background: toutiaocdn allowed',
+    vm.runInContext("isAllowedMediaUrl('https://v9-dy.toutiaocdn.com/video.mp4')", sandbox) === true);
+  ok('background: fbcdn reel allowed',
+    vm.runInContext("isAllowedMediaUrl('https://instagram.fdxb3-2.fna.fbcdn.net/o1/v.mp4')", sandbox) === true);
+  ok('background: instagram.com media allowed',
+    vm.runInContext("isAllowedMediaUrl('https://www.instagram.com/v.mp4')", sandbox) === true);
+  ok('background: m3u8 rejected even on allowed host',
+    vm.runInContext("isAllowedMediaUrl('https://sns-video-al.xhscdn.com/stream/feed.m3u8')", sandbox) === false);
+  ok('background: spoof host still rejected',
+    vm.runInContext("isAllowedMediaUrl('https://evil.example.com/payload.mp4')", sandbox) === false);
+
+  const eu = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '7300000000000000002', platform: 'tiktok', author: 'eu',
+      url: 'https://v45.tiktokcdn-eu.com/video.mp4',
+      urls: ['https://v45.tiktokcdn-eu.com/video.mp4']
+    }
+  }, { tab: { id: 8, url: 'https://www.tiktok.com/@eu/video/7300000000000000002' } });
+  ok('background: tiktok eu download starts', eu.ok === true && downloads.length === 1);
+
+  const dy = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '7300000000000000001', platform: 'douyin', author: 'dy',
+      url: 'https://aweme.snssdk.com/aweme/v1/play/?video_id=x',
+      urls: [
+        'https://aweme.snssdk.com/aweme/v1/play/?video_id=x',
+        'https://v9-dy.toutiaocdn.com/video.mp4'
+      ]
+    }
+  }, { tab: { id: 9, url: 'https://www.douyin.com/video/7300000000000000001' } });
+  ok('background: douyin snssdk/toutiaocdn download starts', dy.ok === true);
+
+  const ig = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: 'CfbcdnVer', platform: 'instagram', author: 'ig',
+      url: 'https://instagram.fdxb3-2.fna.fbcdn.net/large.mp4',
+      urls: ['https://instagram.fdxb3-2.fna.fbcdn.net/large.mp4'],
+      cover: 'https://www.instagram.com/cover.jpg'
+    }
+  }, { tab: { id: 10, url: 'https://www.instagram.com/reel/CfbcdnVer/' } });
+  ok('background: instagram fbcdn download starts', ig.ok === true);
+
+  const hls = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '65a1b2c3d4e5f60718293a4d', platform: 'xiaohongshu', author: 'x',
+      url: 'https://sns-video-al.xhscdn.com/stream/feed.m3u8',
+      urls: ['https://sns-video-al.xhscdn.com/stream/feed.m3u8']
+    }
+  }, { tab: { id: 11, url: 'https://www.xiaohongshu.com/explore/65a1b2c3d4e5f60718293a4d' } });
+  ok('background: m3u8 download rejected, no fake mp4 saved',
+    hls.ok === false && !downloads.some((d) => String(d.url).includes('.m3u8')));
+
+  ok('windows: trailing dots stripped from author',
+    vm.runInContext("sanitizeFilename('file.')", sandbox) === 'file');
+  ok('windows: reserved CON rewritten',
+    vm.runInContext("sanitizeFilename('CON')", sandbox) === '_CON');
+  ok('windows: reserved com1 with extension rewritten',
+    vm.runInContext("sanitizePathSegment('COM1.txt', 'author', 40)", sandbox) === '_COM1.txt');
+  ok('windows: reserved folder from {author}=CON',
+    vm.runInContext("sanitizeSubdir('影匣/{platform}/{author}', { author: 'CON', platform: 'douyin' })", sandbox)
+      === '影匣/douyin/_CON');
+  ok('windows: trailing dot folder segment stripped',
+    vm.runInContext("sanitizeSubdir('dl/{author}', { author: 'name.', platform: 'tiktok' })", sandbox)
+      === 'dl/name');
+
+  const longAuthor = 'a'.repeat(40);
+  const longDir = `${'folder.'.repeat(20)}${'b'.repeat(40)}/{author}`;
+  const capped = vm.runInContext(
+    `buildFilename(${JSON.stringify({ author: longAuthor, platform: 'douyin', createTime: 1767000000 })}, ${JSON.stringify(longDir)})`,
+    sandbox
+  );
+  ok('windows: relative download path capped under MAX_PATH budget',
+    typeof capped === 'string' && capped.length <= 180 && capped.endsWith('.mp4'));
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
   ok('manifest: MV3 + version', manifest.manifest_version === 3 && manifest.version === '2.2.1');
   ok('manifest: no all_urls', !JSON.stringify(manifest).includes('<all_urls>'));
   ok('manifest: no activeTab', !manifest.permissions.includes('activeTab'));
+  const hosts = manifest.host_permissions.join('\n');
+  ok('manifest: tiktokcdn-eu host permission', hosts.includes('tiktokcdn-eu.com'));
+  ok('manifest: snssdk and toutiaocdn host permissions',
+    hosts.includes('snssdk.com') && hosts.includes('toutiaocdn.com'));
+  ok('manifest: fbcdn host permission', hosts.includes('fbcdn.net'));
+  ok('manifest: apex platform hosts covered',
+    ['https://douyin.com/*', 'https://tiktok.com/*', 'https://xiaohongshu.com/*',
+      'https://instagram.com/*', 'https://linkedin.com/*']
+      .every((h) => manifest.host_permissions.includes(h) &&
+        manifest.content_scripts.every((cs) => cs.matches.includes(h))));
   const files = [
     'background.js', 'inject.js', 'content.js', 'content.css',
     'sidepanel.html', 'sidepanel.js', 'sidepanel.css', 'rules.json',
@@ -576,10 +828,16 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   ok('rules: xiaohongshu referer present',
     rules.some((r) => r.condition.urlFilter === 'xhscdn.com' &&
       r.action.requestHeaders[0].value === 'https://www.xiaohongshu.com/'));
+  ok('rules: tiktok eu / douyin extra cdn / fbcdn referer present',
+    ['tiktokcdn-eu.com', 'snssdk.com', 'toutiaocdn.com', 'fbcdn.net']
+      .every((filter) => rules.some((r) => r.condition.urlFilter === filter)));
   const allCode = ['inject.js', 'content.js', 'background.js', 'sidepanel.js']
     .map((f) => fs.readFileSync(path.join(src, f), 'utf8')).join('\n');
   ok('code: no eval / remote script', !/\beval\s*\(|new Function/.test(allCode));
   ok('code: no api key / backend', !/api\.tikhub|socialdata|api[_-]?key/i.test(allCode));
+  const bg = fs.readFileSync(path.join(src, 'background.js'), 'utf8');
+  ok('background: instagram.com whitelist restored',
+    /'cdninstagram.com', 'fbcdn.net', 'instagram.com'/.test(bg));
 }
 
 console.log(`\n${passed} tests passed`);

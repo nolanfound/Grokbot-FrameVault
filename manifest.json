@@ -18,10 +18,15 @@
       ],
       "matches": [
         "https://*.douyin.com/*",
+        "https://douyin.com/*",
         "https://*.tiktok.com/*",
+        "https://tiktok.com/*",
         "https://*.xiaohongshu.com/*",
+        "https://xiaohongshu.com/*",
         "https://*.instagram.com/*",
-        "https://*.linkedin.com/*"
+        "https://instagram.com/*",
+        "https://*.linkedin.com/*",
+        "https://linkedin.com/*"
       ],
       "run_at": "document_start",
       "world": "MAIN",
@@ -36,10 +41,15 @@
       ],
       "matches": [
         "https://*.douyin.com/*",
+        "https://douyin.com/*",
         "https://*.tiktok.com/*",
+        "https://tiktok.com/*",
         "https://*.xiaohongshu.com/*",
+        "https://xiaohongshu.com/*",
         "https://*.instagram.com/*",
-        "https://*.linkedin.com/*"
+        "https://instagram.com/*",
+        "https://*.linkedin.com/*",
+        "https://linkedin.com/*"
       ],
       "run_at": "document_idle",
       "all_frames": true
@@ -58,6 +68,7 @@
   "description": "__MSG_appDescription__",
   "host_permissions": [
     "https://*.douyin.com/*",
+    "https://douyin.com/*",
     "https://*.douyinvod.com/*",
     "https://*.douyincdn.com/*",
     "https://*.douyinpic.com/*",
@@ -65,19 +76,27 @@
     "https://*.bytevcloudapi.com/*",
     "https://*.zjcdn.com/*",
     "https://*.toutiaovod.com/*",
+    "https://*.toutiaocdn.com/*",
+    "https://*.snssdk.com/*",
     "https://*.tiktok.com/*",
+    "https://tiktok.com/*",
     "https://*.tiktokv.com/*",
     "https://*.tiktokcdn.com/*",
     "https://*.tiktokcdn-us.com/*",
+    "https://*.tiktokcdn-eu.com/*",
     "https://*.muscdn.com/*",
     "https://*.byteoversea.com/*",
     "https://*.ibytedtos.com/*",
     "https://*.xiaohongshu.com/*",
+    "https://xiaohongshu.com/*",
     "https://*.xhscdn.com/*",
     "https://*.xhscdn.net/*",
     "https://*.instagram.com/*",
+    "https://instagram.com/*",
     "https://*.cdninstagram.com/*",
+    "https://*.fbcdn.net/*",
     "https://*.linkedin.com/*",
+    "https://linkedin.com/*",
     "https://*.licdn.com/*"
   ],
   "icons": {

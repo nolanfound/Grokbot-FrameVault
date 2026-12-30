@@ -15,11 +15,12 @@ const PLATFORM_HOSTS = {
 // arbitrary URL.
 const ALLOWED_MEDIA_SUFFIXES = [
   'douyinvod.com', 'douyincdn.com', 'douyinpic.com', 'byteimg.com',
-  'bytevcloudapi.com', 'zjcdn.com', 'toutiaovod.com', 'douyin.com',
-  'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'muscdn.com',
-  'byteoversea.com', 'ibytedtos.com', 'tiktok.com',
+  'bytevcloudapi.com', 'zjcdn.com', 'toutiaovod.com', 'toutiaocdn.com',
+  'snssdk.com', 'douyin.com',
+  'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokcdn-eu.com',
+  'muscdn.com', 'byteoversea.com', 'ibytedtos.com', 'tiktok.com',
   'xhscdn.com', 'xhscdn.net', 'xiaohongshu.com',
-  'cdninstagram.com', 'fbcdn.net', // instagram covers sometimes serve from fbcdn 'instagram.com',
+  'cdninstagram.com', 'fbcdn.net', 'instagram.com',
   'licdn.com', 'linkedin.com'
 ];
 const PLATFORM_LABEL = {
@@ -33,10 +34,20 @@ function hostMatches(hostname, suffix) {
   return hostname === suffix || hostname.endsWith(`.${suffix}`);
 }
 
+function isPlaylistUrl(value) {
+  try {
+    const path = new URL(value).pathname.toLowerCase();
+    return path.endsWith('.m3u8') || path.includes('.m3u8');
+  } catch (_) {
+    return /\.m3u8(\?|#|$)/i.test(String(value || ''));
+  }
+}
+
 function isAllowedMediaUrl(value) {
   try {
     const u = new URL(value);
     return u.protocol === 'https:' &&
+      !isPlaylistUrl(value) &&
       ALLOWED_MEDIA_SUFFIXES.some((s) => hostMatches(u.hostname, s));
   } catch (_) {
     return false;
@@ -165,12 +176,48 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   }
 });
 
-function sanitizeFilename(name) {
-  return (name || 'author')
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+// Relative chrome.downloads paths stay well under Windows MAX_PATH (260)
+// after the browser download-directory prefix is added.
+const MAX_RELATIVE_DOWNLOAD_PATH = 180;
+
+function sanitizePathSegment(name, fallback = 'author', maxLen = 40) {
+  let out = String(name || fallback)
     .replace(/[\\/:*?"<>|\r\n]+/g, '_')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 40) || 'author';
+    .replace(/[. ]+$/g, '')
+    .slice(0, maxLen)
+    .replace(/[. ]+$/g, '');
+  if (!out) out = fallback;
+  const stem = out.split('.')[0];
+  if (WINDOWS_RESERVED_NAME.test(out) || WINDOWS_RESERVED_NAME.test(stem)) {
+    out = `_${out}`;
+  }
+  return out;
+}
+
+function sanitizeFilename(name) {
+  return sanitizePathSegment(name, 'author', 40);
+}
+
+function capRelativeDownloadPath(relPath) {
+  const raw = String(relPath || '').replace(/\\/g, '/');
+  if (raw.length <= MAX_RELATIVE_DOWNLOAD_PATH) return raw;
+  const parts = raw.split('/').filter(Boolean);
+  const file = parts.pop() || 'video.mp4';
+  const extMatch = file.match(/(\.[A-Za-z0-9]+)$/);
+  const ext = extMatch ? extMatch[1] : '';
+  let base = ext ? file.slice(0, -ext.length) : file;
+  let dir = parts.join('/');
+  const join = () => (dir ? `${dir}/${base}${ext}` : `${base}${ext}`);
+  while (join().length > MAX_RELATIVE_DOWNLOAD_PATH && dir.length > 0) {
+    dir = dir.slice(0, -1).replace(/\/+$/g, '').replace(/[. ]+$/g, '');
+  }
+  while (join().length > MAX_RELATIVE_DOWNLOAD_PATH && base.length > 8) {
+    base = base.slice(0, -1).replace(/[. ]+$/g, '');
+  }
+  return join();
 }
 
 function randomCode(len = 6) {
@@ -195,7 +242,7 @@ function sanitizeSubdir(dir, video) {
   return replaced
     .replace(/\\/g, '/')
     .split('/')
-    .map((seg) => seg.replace(/[:*?"<>|\r\n]+/g, '_').trim())
+    .map((seg) => sanitizePathSegment(seg, '', 40))
     .filter((seg) => seg && seg !== '.' && seg !== '..')
     .join('/');
 }
@@ -218,7 +265,9 @@ function buildFilename(video, downloadDir = '', suffix = '', ext = 'mp4') {
     ? `${platform}_${author}_${datePart}_${randomCode()}${suffix}.${ext}`
     : `${platform}_${author}_${randomCode()}${suffix}.${ext}`;
   const subdir = sanitizeSubdir(downloadDir, video);
-  return subdir ? `${subdir}/${base}` : base;
+  const safeBase = sanitizePathSegment(base.replace(/\.[^.]+$/, ''), 'video', 80) +
+    `.${String(ext || 'mp4').replace(/[^A-Za-z0-9]/g, '') || 'mp4'}`;
+  return capRelativeDownloadPath(subdir ? `${subdir}/${safeBase}` : safeBase);
 }
 
 function coverExtension(url) {
@@ -263,6 +312,7 @@ async function probeUrl(u) {
         signal: controller.signal
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('mpegurl') || ct.includes('m3u8')) return 'http-error';
       if (res.ok && !ct.startsWith('text/') && isAllowedMediaUrl(res.url || u)) {
         return res.url || u;
       }
@@ -288,6 +338,7 @@ async function pickWorkingUrl(video) {
         signal: controller.signal
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('mpegurl') || ct.includes('m3u8')) continue;
       if (res.ok && !ct.startsWith('text/') && isAllowedMediaUrl(res.url || u)) {
         return res.url || u;
       }
@@ -421,6 +472,7 @@ function waitDownloadSettled(downloadId, graceMs = 5000) {
 async function downloadVideo(rawVideo, expectedPlatform = null) {
   const video = sanitizeVideo(rawVideo, expectedPlatform);
   if (!video) throw new Error('无法识别的视频地址');
+  if (!video.urls.length) throw new Error('没有可直接保存的 MP4 地址');
   const settings = await getDownloadSettings();
   const filename = buildFilename(video, settings.downloadDir);
   // Try candidates in quality order. Probe first; a candidate whose
