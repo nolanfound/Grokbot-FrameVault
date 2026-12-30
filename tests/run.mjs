@@ -1042,6 +1042,32 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   const sidepanelCode = fs.readFileSync(path.join(src, 'sidepanel.js'), 'utf8');
   ok('sidepanel: tab switch clears stale status banner',
     /onActivated\.addListener\(\(\) => \{\s*setStatus\(''\);/.test(sidepanelCode));
+  const contentCss = fs.readFileSync(path.join(src, 'content.css'), 'utf8');
+  const sidepanelHtml = fs.readFileSync(path.join(src, 'sidepanel.html'), 'utf8');
+  ok('content: floating buttons hidden by default and shown only with yx-show-floating',
+    /#yx-floating\s*\{[^}]*display:\s*none;/s.test(contentCss) &&
+      contentCss.includes('html.yx-show-floating #yx-floating') &&
+      /html\.yx-show-floating #yx-floating\s*\{[^}]*display:\s*flex;/s.test(contentCss));
+  ok('content: showFloatingButtons defaults off and toggles immediately',
+    contentCode.includes("Boolean(data?.showFloatingButtons)") &&
+      contentCode.includes("classList.toggle('yx-show-floating', showFloatingButtons)") &&
+      contentCode.includes('changes.showFloatingButtons'));
+  ok('content: GET_ACTIVE_VIDEO responds with getActiveVideo()',
+    contentCode.includes("msg?.type === 'GET_ACTIVE_VIDEO'") &&
+      contentCode.includes('getActiveVideo()') &&
+      contentCode.includes('sendResponse({ video: video || null })'));
+  ok('sidepanel: floating-button setting defaults off and is persisted',
+    sidepanelHtml.includes('id="show-floating-buttons"') &&
+      sidepanelHtml.includes('显示页面右下角悬浮按钮（默认关）') &&
+      !/id="show-floating-buttons"[^>]*checked/.test(sidepanelHtml) &&
+      sidepanelCode.includes('showFloatingButtons') &&
+      sidepanelCode.includes('Boolean(data.showFloatingButtons)'));
+  ok('sidepanel: download current video button uses GET_ACTIVE_VIDEO',
+    sidepanelHtml.includes('id="download-current-btn"') &&
+      sidepanelHtml.includes('下载当前视频') &&
+      sidepanelCode.includes("type: 'GET_ACTIVE_VIDEO'") &&
+      sidepanelCode.includes('暂未捕获到当前视频，请播放视频或刷新页面后重试') &&
+      sidepanelCode.includes("type: 'DOWNLOAD_ONE'"));
 }
 
 // ---- Instagram efg padding, DASH segments, progressive priority ----

@@ -525,20 +525,32 @@
   }
 
   let showCardButton = true;
+  let showFloatingButtons = false;
   function applyCardButtonSetting() {
     document.documentElement.classList.toggle('yx-hide-card-btn', !showCardButton);
   }
+  function applyFloatingButtonsSetting() {
+    document.documentElement.classList.toggle('yx-show-floating', showFloatingButtons);
+  }
   try {
-    chrome.storage.local.get(['showCardButton']).then((data) => {
+    chrome.storage.local.get(['showCardButton', 'showFloatingButtons']).then((data) => {
       showCardButton = data?.showCardButton !== false;
+      showFloatingButtons = Boolean(data?.showFloatingButtons);
       applyCardButtonSetting();
+      applyFloatingButtonsSetting();
       if (showCardButton) scheduleDecorate();
     }).catch(() => {});
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || !changes.showCardButton) return;
-      showCardButton = changes.showCardButton.newValue !== false;
-      applyCardButtonSetting();
-      if (showCardButton) scheduleDecorate();
+      if (area !== 'local') return;
+      if (changes.showCardButton) {
+        showCardButton = changes.showCardButton.newValue !== false;
+        applyCardButtonSetting();
+        if (showCardButton) scheduleDecorate();
+      }
+      if (changes.showFloatingButtons) {
+        showFloatingButtons = Boolean(changes.showFloatingButtons.newValue);
+        applyFloatingButtonsSetting();
+      }
     });
   } catch (_) {}
 
@@ -776,6 +788,12 @@
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === 'GET_PAGE_VIDEOS') {
       sendResponse({ videos: Array.from(capturedMap.values()) });
+      return true;
+    }
+    if (msg?.type === 'GET_ACTIVE_VIDEO') {
+      getActiveVideo()
+        .then((video) => sendResponse({ video: video || null }))
+        .catch(() => sendResponse({ video: null }));
       return true;
     }
     if (msg?.type === 'RESOLVE_VIDEO') {

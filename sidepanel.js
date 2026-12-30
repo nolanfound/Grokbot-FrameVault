@@ -30,6 +30,8 @@ const coverWithVideoCheckbox = document.getElementById('cover-with-video');
 const captionWithVideoCheckbox = document.getElementById('caption-with-video');
 const detailResolveRiskyCheckbox = document.getElementById('detail-resolve-risky');
 const showCardButtonCheckbox = document.getElementById('show-card-button');
+const showFloatingButtonsCheckbox = document.getElementById('show-floating-buttons');
+const downloadCurrentBtn = document.getElementById('download-current-btn');
 const saveStatusEl = document.getElementById('save-status');
 
 function setStatus(text, kind = '') {
@@ -38,13 +40,14 @@ function setStatus(text, kind = '') {
 }
 
 async function loadSettings() {
-  const data = await chrome.storage.local.get(['downloadDir', 'saveAs', 'coverWithVideo', 'captionWithVideo', 'detailResolveRisky', 'showCardButton']).catch(() => ({}));
+  const data = await chrome.storage.local.get(['downloadDir', 'saveAs', 'coverWithVideo', 'captionWithVideo', 'detailResolveRisky', 'showCardButton', 'showFloatingButtons']).catch(() => ({}));
   downloadDirInput.value = data.downloadDir || '';
   saveAsCheckbox.checked = Boolean(data.saveAs);
   coverWithVideoCheckbox.checked = Boolean(data.coverWithVideo);
   captionWithVideoCheckbox.checked = Boolean(data.captionWithVideo);
   if (detailResolveRiskyCheckbox) detailResolveRiskyCheckbox.checked = Boolean(data.detailResolveRisky);
   if (showCardButtonCheckbox) showCardButtonCheckbox.checked = data.showCardButton !== false;
+  if (showFloatingButtonsCheckbox) showFloatingButtonsCheckbox.checked = Boolean(data.showFloatingButtons);
 }
 
 if (detailResolveRiskyCheckbox) {
@@ -83,7 +86,8 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
     coverWithVideo: coverWithVideoCheckbox.checked,
     captionWithVideo: captionWithVideoCheckbox.checked,
     detailResolveRisky: Boolean(detailResolveRiskyCheckbox?.checked),
-    showCardButton: showCardButtonCheckbox ? showCardButtonCheckbox.checked : true
+    showCardButton: showCardButtonCheckbox ? showCardButtonCheckbox.checked : true,
+    showFloatingButtons: Boolean(showFloatingButtonsCheckbox?.checked)
   });
   saveStatusEl.textContent = '已保存 ✓';
   setTimeout(() => { saveStatusEl.textContent = ''; }, 1500);
@@ -333,6 +337,39 @@ async function resolveIfNeeded(video, index, total) {
   }
   return null;
 }
+
+downloadCurrentBtn?.addEventListener('click', async () => {
+  downloadCurrentBtn.disabled = true;
+  setStatus('正在识别当前视频…');
+  currentTabId = await getActiveTabId();
+  if (currentTabId == null) {
+    downloadCurrentBtn.disabled = false;
+    setStatus('暂未捕获到当前视频，请播放视频或刷新页面后重试', 'err');
+    return;
+  }
+  const pageRes = await chrome.tabs
+    .sendMessage(currentTabId, { type: 'GET_ACTIVE_VIDEO' })
+    .catch(() => null);
+  const video = pageRes?.video || null;
+  if (!video) {
+    downloadCurrentBtn.disabled = false;
+    setStatus('暂未捕获到当前视频，请播放视频或刷新页面后重试', 'err');
+    return;
+  }
+  const ready = await resolveIfNeeded(video, 0, 1);
+  const res = ready
+    ? await chrome.runtime.sendMessage({ type: 'DOWNLOAD_ONE', video: ready }).catch(() => null)
+    : null;
+  downloadCurrentBtn.disabled = false;
+  setStatus(
+    res?.ok ? '已开始下载' : `下载失败：${res?.error || '没拿到直链，请点开播放后再试'}`,
+    res?.ok ? 'ok' : 'err'
+  );
+  if (res?.ok) {
+    await loadDownloaded();
+    renderList();
+  }
+});
 
 batchBtn.addEventListener('click', async () => {
   const selected = videos.filter((v) => selectedIds.has(v.id));
