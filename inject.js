@@ -20,13 +20,95 @@
     window.postMessage({ type, platform, ...extra }, origin);
   }
 
+  function collapseLinkedInText(text) {
+    return String(text || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function stripLinkedInMore(text) {
+    return collapseLinkedInText(text)
+      .replace(/\s*(?:…|\.\.\.)\s*(?:更多|more|see more)\s*$/i, '')
+      .trim();
+  }
+
+  function findLinkedInCard(el) {
+    if (!el) return null;
+    const closest = el.closest?.(
+      '[componentkey^="update-card-"], .feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], article'
+    );
+    if (closest) return closest;
+    let node = el.parentElement || el.parentNode || null;
+    while (node && node !== document) {
+      if (node.querySelector?.('a[href*="/feed/update/urn:li:activity:"]')) return node;
+      node = node.parentElement || node.parentNode || null;
+    }
+    return el.closest?.('div.video-js, [data-vjs-player]') || el;
+  }
+
+  function readLinkedInCardMeta(el) {
+    const empty = { id: '', author: '', desc: '', cover: '' };
+    if (!el) return empty;
+    const player = el.closest?.('div.video-js, [data-vjs-player]') || el;
+    const card = findLinkedInCard(el) || player;
+    const posterImg = player.querySelector?.('picture.vjs-poster img, .vjs-poster img') ||
+      card.querySelector?.('picture.vjs-poster img, .vjs-poster img');
+    const innerVideo = player.querySelector?.('video') || (el.tagName === 'VIDEO' ? el : null);
+    const cover =
+      posterImg?.currentSrc || posterImg?.src || posterImg?.getAttribute?.('src') ||
+      el.poster || el.getAttribute?.('poster') ||
+      innerVideo?.poster || innerVideo?.getAttribute?.('poster') ||
+      '';
+    let author = '';
+    for (const link of card.querySelectorAll?.('a[href*="/company/"], a[href*="/in/"]') || []) {
+      const text = collapseLinkedInText(link.textContent);
+      if (text) {
+        author = text;
+        break;
+      }
+    }
+    if (!author) {
+      const authorNode = card.querySelector?.(
+        '.update-components-actor__title, .feed-shared-actor__name'
+      );
+      author = collapseLinkedInText(authorNode?.textContent);
+    }
+    const descNode = card.querySelector?.(
+      '[data-testid="expandable-text-box"], [id^="translatable-commentary-"], .update-components-text, .feed-shared-update-v2__description'
+    );
+    const desc = stripLinkedInMore(descNode?.textContent || '');
+    const activityLink = card.querySelector?.('a[href*="/feed/update/urn:li:activity:"]');
+    const href = activityLink?.href || activityLink?.getAttribute?.('href') || '';
+    const id = String(href).match(/urn:li:activity:(\d{10,})/)?.[1] || '';
+    return { id, author, desc, cover: String(cover || '') };
+  }
+
+  function fillLinkedInCardMeta(hit, el) {
+    if (!hit) return hit;
+    const meta = readLinkedInCardMeta(el);
+    return {
+      ...hit,
+      id: meta.id || hit.id,
+      author: (!hit.author || hit.author === 'linkedin_author')
+        ? (meta.author || hit.author || 'linkedin_author')
+        : hit.author,
+      desc: hit.desc || meta.desc || '',
+      cover: hit.cover || meta.cover || ''
+    };
+  }
+
   function scanLinkedInPlayers() {
     if (platform !== 'linkedin' || !document.querySelectorAll) return [];
     const found = [];
-    const players = document.querySelectorAll('div.video-js, video.vjs-tech, video, [data-vjs-player]');
+    const seenPlayers = new Set();
+    const players = [];
+    for (const node of document.querySelectorAll('div.video-js, video.vjs-tech, video, [data-vjs-player]')) {
+      const el = node.closest?.('div.video-js, [data-vjs-player]') || node;
+      if (seenPlayers.has(el)) continue;
+      seenPlayers.add(el);
+      players.push(el);
+    }
     for (const el of players) {
       const hit = resolveFromReactFiberByElement(el, null);
-      if (hit?.url) found.push(hit);
+      if (hit?.url) found.push(fillLinkedInCardMeta(hit, el));
       try {
         const sources = el.player?.currentSources?.() || el.player?.options_?.sources || [];
         const urls = [];
@@ -34,12 +116,13 @@
         if (urls.length && !hit) {
           const filtered = urls.filter((u) => /licdn\.com/i.test(u) && (/mp4/i.test(u)));
           if (filtered[0]) {
+            const meta = readLinkedInCardMeta(el);
             found.push({
-              id: hashId(filtered[0]),
+              id: meta.id || hashId(filtered[0]),
               platform,
-              author: 'linkedin_author',
-              desc: '',
-              cover: '',
+              author: meta.author || 'linkedin_author',
+              desc: meta.desc || '',
+              cover: meta.cover || '',
               url: filtered[0],
               urls: filtered
             });
@@ -55,16 +138,17 @@
         if (!/dms\.licdn\.com/i.test(u) || !/mp4/i.test(u)) continue;
         if (!resourceUrls.includes(u)) resourceUrls.push(u);
       }
-      const unmatchedPlayers = [...players].filter((el) => !resolveFromReactFiberByElement(el, null)?.url);
+      const unmatchedPlayers = players.filter((el) => !resolveFromReactFiberByElement(el, null)?.url);
       unmatchedPlayers.forEach((el, index) => {
         const u = resourceUrls[index];
         if (!u) return;
+        const meta = readLinkedInCardMeta(el);
         found.push({
-          id: hashId(u.split('?')[0]),
+          id: meta.id || hashId(u.split('?')[0]),
           platform,
-          author: 'linkedin_author',
-          desc: '',
-          cover: '',
+          author: meta.author || 'linkedin_author',
+          desc: meta.desc || '',
+          cover: meta.cover || '',
           url: u,
           urls: [u]
         });

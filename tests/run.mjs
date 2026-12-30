@@ -16,7 +16,7 @@ function ok(name, cond) {
   console.log(`ok - ${name}`);
 }
 
-function loadInject({ hostname, pathname = '/', initialState = null, fetchPayload = null, detailHtml = null, detailStatus = 200, fetchCounter = null }) {
+function loadInject({ hostname, pathname = '/', initialState = null, fetchPayload = null, detailHtml = null, detailStatus = 200, fetchCounter = null, document: customDocument = null, performance: customPerformance = null }) {
   const messages = [];
   const handlers = {};
   const sandbox = {
@@ -34,7 +34,7 @@ function loadInject({ hostname, pathname = '/', initialState = null, fetchPayloa
       origin: `https://${hostname}`
     },
     history: { pushState() {}, replaceState() {} },
-    document: {
+    document: customDocument || {
       readyState: 'complete',
       title: 'test',
       getElementById: () => null,
@@ -42,6 +42,7 @@ function loadInject({ hostname, pathname = '/', initialState = null, fetchPayloa
       querySelectorAll: () => [],
       addEventListener() {}
     },
+    performance: customPerformance,
     XMLHttpRequest: class {
       open() {}
       send() {}
@@ -1138,6 +1139,219 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
       injectCodeNow.includes('YX_LINKEDIN_SCAN') &&
       injectCodeNow.includes("performance.getEntriesByType") &&
       injectCodeNow.includes('/sdui'));
+  ok('inject: linkedin player scan reads card author/desc/cover instead of placeholders',
+    injectCodeNow.includes('function readLinkedInCardMeta') &&
+      injectCodeNow.includes('fillLinkedInCardMeta(hit, el)') &&
+      injectCodeNow.includes("node.closest?.('div.video-js, [data-vjs-player]') || node"));
+}
+
+function linkedInSelectorMatch(el, selector) {
+  return String(selector || '').split(',').some((part) => {
+    const sel = part.trim();
+    if (!sel || !el) return false;
+    if (sel === 'article') return el.tagName === 'ARTICLE';
+    if (sel === 'video') return el.tagName === 'VIDEO';
+    if (sel === 'div.video-js') return el.tagName === 'DIV' && el.classList.contains('video-js');
+    if (sel === 'video.vjs-tech') return el.tagName === 'VIDEO' && el.classList.contains('vjs-tech');
+    if (sel === '[data-vjs-player]') return el.hasAttribute('data-vjs-player');
+    if (sel === '[componentkey^="update-card-"]') return String(el.getAttribute('componentkey') || '').startsWith('update-card-');
+    if (sel === '.feed-shared-update-v2') return el.classList.contains('feed-shared-update-v2');
+    if (sel === '[data-urn*="activity"]') return String(el.getAttribute('data-urn') || '').includes('activity');
+    if (sel === '[data-id*="urn:li:activity"]') return String(el.getAttribute('data-id') || '').includes('urn:li:activity');
+    if (sel === 'picture.vjs-poster img') return el.tagName === 'IMG' && el.parentElement?.tagName === 'PICTURE' && el.parentElement.classList.contains('vjs-poster');
+    if (sel === '.vjs-poster img') return el.tagName === 'IMG' && el.parentElement?.classList?.contains('vjs-poster');
+    if (sel === 'a[href*="/company/"]') return el.tagName === 'A' && String(el.getAttribute('href') || '').includes('/company/');
+    if (sel === 'a[href*="/in/"]') return el.tagName === 'A' && String(el.getAttribute('href') || '').includes('/in/');
+    if (sel === '.update-components-actor__title') return el.classList.contains('update-components-actor__title');
+    if (sel === '.feed-shared-actor__name') return el.classList.contains('feed-shared-actor__name');
+    if (sel === '[data-testid="expandable-text-box"]') return el.getAttribute('data-testid') === 'expandable-text-box';
+    if (sel === '[id^="translatable-commentary-"]') return String(el.getAttribute('id') || '').startsWith('translatable-commentary-');
+    if (sel === '.update-components-text') return el.classList.contains('update-components-text');
+    if (sel === '.feed-shared-update-v2__description') return el.classList.contains('feed-shared-update-v2__description');
+    if (sel === 'a[href*="/feed/update/urn:li:activity:"]') {
+      return el.tagName === 'A' && String(el.getAttribute('href') || '').includes('/feed/update/urn:li:activity:');
+    }
+    return false;
+  });
+}
+
+function makeLinkedInEl(tag, { className = '', attrs = {}, text = '', src = '', poster = '', children = [] } = {}) {
+  const classList = {
+    contains(name) { return className.split(/\s+/).filter(Boolean).includes(name); }
+  };
+  const el = {
+    tagName: String(tag).toUpperCase(),
+    className,
+    classList,
+    textContent: text,
+    src,
+    currentSrc: src,
+    poster,
+    parentElement: null,
+    parentNode: null,
+    children: [],
+    player: null,
+    attributes: attrs,
+    getAttribute(name) {
+      if (name === 'src') return src || attrs.src || null;
+      if (name === 'poster') return poster || attrs.poster || null;
+      if (name === 'href') return attrs.href || null;
+      if (name === 'id') return attrs.id || null;
+      return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null;
+    },
+    hasAttribute(name) { return this.getAttribute(name) != null; },
+    closest(selector) {
+      let node = this;
+      while (node) {
+        if (linkedInSelectorMatch(node, selector)) return node;
+        node = node.parentElement;
+      }
+      return null;
+    },
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    },
+    querySelectorAll(selector) {
+      const found = [];
+      const walk = (node) => {
+        for (const child of node.children || []) {
+          if (linkedInSelectorMatch(child, selector)) found.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return found;
+    }
+  };
+  for (const child of children) {
+    child.parentElement = el;
+    child.parentNode = el;
+    el.children.push(child);
+    if (!el.textContent && child.textContent) el.textContent = child.textContent;
+  }
+  if (attrs.href) el.href = attrs.href;
+  return el;
+}
+
+function makeLinkedInFeedDocument({ withPlayerSources = true, resourceUrl = '' } = {}) {
+  const poster = makeLinkedInEl('img', {
+    src: 'https://media.licdn.com/dms/image/poster.jpg'
+  });
+  const picture = makeLinkedInEl('picture', { className: 'vjs-poster', children: [poster] });
+  const video = makeLinkedInEl('video', {
+    className: 'vjs-tech',
+    poster: 'https://media.licdn.com/dms/image/poster.jpg'
+  });
+  const player = makeLinkedInEl('div', {
+    className: 'video-js',
+    children: [picture, video]
+  });
+  if (withPlayerSources) {
+    player.player = {
+      currentSources: () => [{ src: 'https://dms.licdn.com/playlist/vid/card.mp4?e=9' }]
+    };
+  }
+  const author = makeLinkedInEl('a', {
+    attrs: { href: 'https://www.linkedin.com/company/acme-studio/' },
+    text: '  Acme   Studio  '
+  });
+  const caption = makeLinkedInEl('div', {
+    attrs: { 'data-testid': 'expandable-text-box' },
+    text: 'LinkedIn card caption … 更多'
+  });
+  const activity = makeLinkedInEl('a', {
+    attrs: { href: 'https://www.linkedin.com/feed/update/urn:li:activity:7300000000000000088/' },
+    text: 'timestamp'
+  });
+  const card = makeLinkedInEl('div', {
+    attrs: { componentkey: 'update-card-88' },
+    children: [author, caption, activity, player]
+  });
+  const root = makeLinkedInEl('div', { children: [card] });
+  const document = {
+    readyState: 'complete',
+    title: 'linkedin-feed',
+    getElementById: () => null,
+    querySelector: (selector) => root.querySelector(selector),
+    querySelectorAll: (selector) => root.querySelectorAll(selector),
+    addEventListener() {}
+  };
+  const performance = {
+    getEntriesByType: () => resourceUrl ? [{ name: resourceUrl }] : []
+  };
+  return { document, performance, player, video };
+}
+
+// ---- LinkedIn 2026 card metadata from scanLinkedInPlayers ----
+{
+  const { document, performance } = makeLinkedInFeedDocument();
+  const { messages } = loadInject({
+    hostname: 'www.linkedin.com',
+    pathname: '/feed/',
+    document,
+    performance
+  });
+  await new Promise((r) => setTimeout(r, 600));
+  const videos = messages.filter((m) => m.type === 'YX_VIDEOS').flatMap((m) => m.videos || []);
+  const v = videos.find((item) => item.url?.includes('card.mp4'));
+  ok('linkedin: scanLinkedInPlayers fills real author/desc/cover from card DOM',
+    v?.author === 'Acme Studio' &&
+      v.desc === 'LinkedIn card caption' &&
+      v.cover === 'https://media.licdn.com/dms/image/poster.jpg' &&
+      v.author !== 'linkedin_author');
+  ok('linkedin: video-js player and inner vjs-tech are deduped to one capture',
+    videos.filter((item) => item.url?.includes('card.mp4')).length === 1);
+  ok('linkedin: activity id comes from the enclosing update card',
+    v?.id === '7300000000000000088');
+}
+
+{
+  const { document, performance, player } = makeLinkedInFeedDocument({ withPlayerSources: false });
+  player['__reactFiber$test'] = {
+    memoizedProps: {
+      entityUrn: 'urn:li:activity:7300000000000000088',
+      videoPlayMetadata: {
+        progressiveStreams: [
+          { bitRate: 1200000, streamingLocations: [{ url: 'https://dms.licdn.com/playlist/vid/fiber.mp4?e=4' }] }
+        ]
+      }
+    },
+    return: null
+  };
+  const { messages } = loadInject({
+    hostname: 'www.linkedin.com',
+    pathname: '/feed/',
+    document,
+    performance
+  });
+  await new Promise((r) => setTimeout(r, 600));
+  const v = messages.filter((m) => m.type === 'YX_VIDEOS').flatMap((m) => m.videos || [])
+    .find((item) => item.url?.includes('fiber.mp4'));
+  ok('linkedin: react fiber hits fill missing author/desc/cover from card DOM',
+    v?.author === 'Acme Studio' &&
+      v.desc === 'LinkedIn card caption' &&
+      v.cover === 'https://media.licdn.com/dms/image/poster.jpg' &&
+      v.author !== 'linkedin_author');
+}
+
+{
+  const { document, performance } = makeLinkedInFeedDocument({
+    withPlayerSources: false,
+    resourceUrl: 'https://dms.licdn.com/playlist/vid/resource.mp4?e=3'
+  });
+  const { messages } = loadInject({
+    hostname: 'www.linkedin.com',
+    pathname: '/feed/',
+    document,
+    performance
+  });
+  await new Promise((r) => setTimeout(r, 600));
+  const v = messages.filter((m) => m.type === 'YX_VIDEOS').flatMap((m) => m.videos || [])
+    .find((item) => item.url?.includes('resource.mp4'));
+  ok('linkedin: resource fallback also fills author/desc/cover from card DOM',
+    v?.author === 'Acme Studio' &&
+      v.desc === 'LinkedIn card caption' &&
+      v.cover === 'https://media.licdn.com/dms/image/poster.jpg');
 }
 
 // ---- Manifest / package sanity ----
