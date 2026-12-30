@@ -3,7 +3,7 @@
   const platform =
     host.endsWith('instagram.com') ? 'instagram'
     : host.endsWith('linkedin.com') ? 'linkedin'
-    : host.endsWith('xiaohongshu.com') ? 'xiaohongshu'
+    : (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) ? 'xiaohongshu'
     : host.includes('tiktok.com') ? 'tiktok'
     : 'douyin';
   const platformName = {
@@ -344,7 +344,7 @@
       const video = {
         id, platform, author, desc: title.slice(0, 200),
         cover: img?.src || '', createTime: null, duration: null,
-        pageUrl: `https://www.xiaohongshu.com/explore/${id}`,
+        pageUrl: `${location.origin}/explore/${id}`,
         detailUrl: new URL(href, location.origin).href,
         url: '', urls: [], needsResolve: true
       };

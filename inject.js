@@ -6,7 +6,7 @@
   const platform =
     host.endsWith('instagram.com') ? 'instagram'
     : host.endsWith('linkedin.com') ? 'linkedin'
-    : host.endsWith('xiaohongshu.com') ? 'xiaohongshu'
+    : (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) ? 'xiaohongshu'
     : host.includes('tiktok.com') ? 'tiktok'
     : 'douyin';
   const isTikTok = platform === 'tiktok';
@@ -329,7 +329,7 @@
     // stream on download (detail page, anti-risk paced).
     const needsResolve = urls.length === 0;
     const xsecToken = rawItem.xsecToken || rawItem.xsec_token || note.xsecToken || note.xsec_token || '';
-    const detailUrl = `https://www.xiaohongshu.com/explore/${id}` +
+    const detailUrl = `${origin}/explore/${id}` +
       (xsecToken ? `?xsec_token=${encodeURIComponent(xsecToken)}&xsec_source=pc_user` : '');
     const title = (note.displayTitle || note.display_title || note.title || '').trim();
     const desc = (note.desc || '').trim();
@@ -350,7 +350,7 @@
       duration: Number.isFinite(durationRaw) && durationRaw > 0
         ? Math.round(durationRaw > 10000 ? durationRaw / 1000 : durationRaw)
         : null,
-      pageUrl: `https://www.xiaohongshu.com/explore/${id}`,
+      pageUrl: `${origin}/explore/${id}`,
       url: urls[0] || '',
       urls,
       needsResolve,

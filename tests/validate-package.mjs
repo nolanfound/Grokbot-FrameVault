@@ -21,7 +21,7 @@ for (const file of required) {
   assert.ok(fs.existsSync(path.join(root, file)), `missing ${file}`);
 }
 assert.equal(new Set(rules.map((r) => r.id)).size, rules.length);
-for (const filter of ['tiktokcdn-eu.com', 'snssdk.com', 'toutiaocdn.com', 'fbcdn.net', 'xhscdn.com']) {
+for (const filter of ['tiktokcdn-eu.com', 'snssdk.com', 'toutiaocdn.com', 'fbcdn.net', 'xhscdn.com', 'rednotecdn.com', 'rednote.com']) {
   assert.ok(rules.some((r) => r.condition.urlFilter === filter), `missing DNR rule ${filter}`);
 }
 for (const host of [
@@ -30,9 +30,15 @@ for (const host of [
   'https://*.toutiaocdn.com/*',
   'https://*.fbcdn.net/*',
   'https://douyin.com/*',
-  'https://tiktok.com/*'
+  'https://tiktok.com/*',
+  'https://*.rednote.com/*',
+  'https://rednote.com/*',
+  'https://*.rednotecdn.com/*'
 ]) {
   assert.ok(manifest.host_permissions.includes(host), `missing host permission ${host}`);
+}
+for (const match of ['https://*.rednote.com/*', 'https://rednote.com/*']) {
+  assert.ok(manifest.content_scripts.every((cs) => cs.matches.includes(match)), `missing content match ${match}`);
 }
 
 console.log(`package validation ok (${required.length} files, ${rules.length} DNR rules)`);

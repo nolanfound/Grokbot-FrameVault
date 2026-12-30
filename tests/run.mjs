@@ -800,6 +800,119 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     typeof capped === 'string' && capped.length <= 180 && capped.endsWith('.mp4'));
 }
 
+// ---- Rednote international Xiaohongshu host ----
+{
+  const payload = {
+    data: {
+      items: [{
+        id: '65a1b2c3d4e5f60718293a4f',
+        model_type: 'note',
+        note_card: {
+          note_id: '65a1b2c3d4e5f60718293a4f',
+          type: 'video',
+          display_title: 'rednote feed video',
+          user: { nickname: 'rn_author' },
+          cover: { url_default: 'https://sns-img-qc.rednotecdn.com/c.jpg' },
+          video: {
+            media: {
+              stream: {
+                h264: [{
+                  masterUrl: 'https://sns-video-al.rednotecdn.com/stream/feed.mp4',
+                  width: 720, height: 960, format: 'mp4', audioChannels: 1
+                }]
+              }
+            }
+          }
+        }
+      }]
+    }
+  };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.rednote.com', pathname: '/explore', fetchPayload: payload
+  });
+  await sandbox.fetch('https://webapi.rednote.com/api/sns/web/v1/homefeed');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('rednote: treated as xiaohongshu and captured',
+    Boolean(v) && v.platform === 'xiaohongshu' && v.author === 'rn_author');
+  ok('rednote: pageUrl stays on rednote origin',
+    v?.pageUrl === 'https://www.rednote.com/explore/65a1b2c3d4e5f60718293a4f');
+  ok('rednote: rednotecdn stream kept',
+    v?.url === 'https://sns-video-al.rednotecdn.com/stream/feed.mp4');
+}
+
+{
+  const contentCode = fs.readFileSync(path.join(src, 'content.js'), 'utf8');
+  ok('content: rednote.com maps to xiaohongshu platform',
+    /host\.endsWith\('xiaohongshu\.com'\) \|\| host\.endsWith\('rednote\.com'\)/.test(contentCode));
+}
+
+{
+  const listeners = {};
+  const downloads = [];
+  const chrome = {
+    runtime: {
+      id: 'test-extension',
+      onMessage: { addListener(fn) { listeners.message = fn; } },
+      sendMessage: async () => {}
+    },
+    sidePanel: { setPanelBehavior: async () => {}, open: async () => {} },
+    downloads: {
+      onDeterminingFilename: { addListener(fn) { listeners.filename = fn; } },
+      onChanged: { addListener() {}, removeListener() {} },
+      search: async () => [{ state: 'complete' }],
+      download: async (opts) => { downloads.push(opts); return downloads.length; }
+    },
+    storage: {
+      local: { get: async () => ({}), set: async () => {}, remove: async () => {} },
+      session: { get: async () => ({}), set: async () => {} }
+    },
+    tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } }
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, URL, chrome, AbortController,
+    fetch: async (url) => ({ ok: true, url, headers: { get: () => 'video/mp4' } })
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(backgroundCode, sandbox);
+  const call = (msg, from) => new Promise((resolve) => listeners.message(msg, from, resolve));
+
+  ok('background: rednote tab maps to xiaohongshu',
+    vm.runInContext("platformOfTabUrl('https://www.rednote.com/explore')", sandbox) === 'xiaohongshu');
+  ok('background: rednote apex tab maps to xiaohongshu',
+    vm.runInContext("platformOfTabUrl('https://rednote.com/explore')", sandbox) === 'xiaohongshu');
+  ok('background: rednotecdn media allowed',
+    vm.runInContext("isAllowedMediaUrl('https://sns-video-al.rednotecdn.com/stream/feed.mp4')", sandbox) === true);
+  ok('background: rednote.com media allowed',
+    vm.runInContext("isAllowedMediaUrl('https://www.rednote.com/explore/video.mp4')", sandbox) === true);
+
+  const cleaned = vm.runInContext(`sanitizeVideo(${JSON.stringify({
+    id: '65a1b2c3d4e5f60718293a4f',
+    platform: 'xiaohongshu',
+    author: 'rn_author',
+    url: 'https://sns-video-al.rednotecdn.com/stream/feed.mp4',
+    urls: ['https://sns-video-al.rednotecdn.com/stream/feed.mp4'],
+    cover: 'https://sns-img-qc.rednotecdn.com/c.jpg',
+    pageUrl: 'https://www.rednote.com/explore/65a1b2c3d4e5f60718293a4f',
+    detailUrl: 'https://www.rednote.com/explore/65a1b2c3d4e5f60718293a4f?xsec_token=TOK'
+  })}, 'xiaohongshu')`, sandbox);
+  ok('background: rednote pageUrl and detailUrl kept',
+    cleaned?.pageUrl === 'https://www.rednote.com/explore/65a1b2c3d4e5f60718293a4f' &&
+    cleaned?.detailUrl.includes('www.rednote.com/explore/') &&
+    cleaned?.cover.includes('rednotecdn.com'));
+
+  const dl = await call({
+    type: 'DOWNLOAD_ONE',
+    video: {
+      id: '65a1b2c3d4e5f60718293a4f', platform: 'xiaohongshu', author: 'rn_author',
+      url: 'https://sns-video-al.rednotecdn.com/stream/feed.mp4',
+      urls: ['https://sns-video-al.rednotecdn.com/stream/feed.mp4']
+    }
+  }, { tab: { id: 12, url: 'https://www.rednote.com/explore/65a1b2c3d4e5f60718293a4f' } });
+  ok('background: rednote download starts', dl.ok === true && downloads.length === 1);
+}
+
 // ---- Manifest / package sanity ----
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
@@ -811,9 +924,15 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   ok('manifest: snssdk and toutiaocdn host permissions',
     hosts.includes('snssdk.com') && hosts.includes('toutiaocdn.com'));
   ok('manifest: fbcdn host permission', hosts.includes('fbcdn.net'));
+  ok('manifest: rednote host permissions',
+    hosts.includes('https://*.rednote.com/*') && hosts.includes('https://rednote.com/*') &&
+    hosts.includes('rednotecdn.com'));
+  ok('manifest: rednote content script matches',
+    manifest.content_scripts.every((cs) =>
+      cs.matches.includes('https://*.rednote.com/*') && cs.matches.includes('https://rednote.com/*')));
   ok('manifest: apex platform hosts covered',
     ['https://douyin.com/*', 'https://tiktok.com/*', 'https://xiaohongshu.com/*',
-      'https://instagram.com/*', 'https://linkedin.com/*']
+      'https://rednote.com/*', 'https://instagram.com/*', 'https://linkedin.com/*']
       .every((h) => manifest.host_permissions.includes(h) &&
         manifest.content_scripts.every((cs) => cs.matches.includes(h))));
   const files = [
@@ -831,6 +950,13 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   ok('rules: tiktok eu / douyin extra cdn / fbcdn referer present',
     ['tiktokcdn-eu.com', 'snssdk.com', 'toutiaocdn.com', 'fbcdn.net']
       .every((filter) => rules.some((r) => r.condition.urlFilter === filter)));
+  ok('rules: rednote referer present',
+    rules.some((r) => r.condition.urlFilter === 'rednotecdn.com' &&
+      r.action.requestHeaders[0].value === 'https://www.rednote.com/') &&
+    rules.some((r) => r.condition.urlFilter === 'xhscdn.com' &&
+      Array.isArray(r.condition.initiatorDomains) &&
+      r.condition.initiatorDomains.includes('rednote.com') &&
+      r.action.requestHeaders[0].value === 'https://www.rednote.com/'));
   const allCode = ['inject.js', 'content.js', 'background.js', 'sidepanel.js']
     .map((f) => fs.readFileSync(path.join(src, f), 'utf8')).join('\n');
   ok('code: no eval / remote script', !/\beval\s*\(|new Function/.test(allCode));

@@ -6,7 +6,7 @@ const MAX_VIDEOS_PER_TAB = 500;
 const PLATFORM_HOSTS = {
   douyin: ['douyin.com'],
   tiktok: ['tiktok.com'],
-  xiaohongshu: ['xiaohongshu.com'],
+  xiaohongshu: ['xiaohongshu.com', 'rednote.com'],
   instagram: ['instagram.com'],
   linkedin: ['linkedin.com']
 };
@@ -19,7 +19,7 @@ const ALLOWED_MEDIA_SUFFIXES = [
   'snssdk.com', 'douyin.com',
   'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokcdn-eu.com',
   'muscdn.com', 'byteoversea.com', 'ibytedtos.com', 'tiktok.com',
-  'xhscdn.com', 'xhscdn.net', 'xiaohongshu.com',
+  'xhscdn.com', 'xhscdn.net', 'xiaohongshu.com', 'rednote.com', 'rednotecdn.com',
   'cdninstagram.com', 'fbcdn.net', 'instagram.com',
   'licdn.com', 'linkedin.com'
 ];
