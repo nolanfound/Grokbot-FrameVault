@@ -389,5 +389,191 @@
         "other"
       ]
     }
+  },
+  {
+    "id": 18,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "toutiaocdn.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 19,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "snssdk.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 20,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.tiktok.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "tiktokcdn-eu.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 21,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.instagram.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "fbcdn.net",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 22,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.rednote.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "rednotecdn.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 23,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.rednote.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "rednote.com",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 24,
+    "priority": 2,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.rednote.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "xhscdn.com",
+      "initiatorDomains": ["rednote.com"],
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 25,
+    "priority": 2,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.rednote.com/"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "xhscdn.net",
+      "initiatorDomains": ["rednote.com"],
+      "resourceTypes": [
+        "xmlhttprequest",
+        "media",
+        "image",
+        "other"
+      ]
+    }
   }
 ]

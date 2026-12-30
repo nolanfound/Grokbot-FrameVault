@@ -42,6 +42,10 @@
         <span>显示视频卡片上的下载按钮（顶部中间）</span>
       </label>
       <label class="setting-check">
+        <input id="show-floating-buttons" type="checkbox" />
+        <span>显示页面右下角悬浮按钮（默认关）</span>
+      </label>
+      <label class="setting-check">
         <input id="detail-resolve-risky" type="checkbox" />
         <span>Instagram / LinkedIn 自动补直链（默认关，尽量不要开，有封号风险）</span>
       </label>
@@ -57,6 +61,9 @@
       <button id="tab-history" class="tab" type="button">下载历史</button>
     </div>
     <input id="search-input" class="search-input" type="search" placeholder="搜索作者或标题…" />
+    <div class="actions-row">
+      <button id="download-current-btn" class="btn primary" type="button">下载当前视频</button>
+    </div>
     <div class="actions-row">
       <button id="refresh-btn" class="btn secondary">刷新列表</button>
       <button id="scroll-btn" class="btn secondary">下滑加载更多</button>

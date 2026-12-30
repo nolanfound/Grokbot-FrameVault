@@ -3,7 +3,7 @@
   const platform =
     host.endsWith('instagram.com') ? 'instagram'
     : host.endsWith('linkedin.com') ? 'linkedin'
-    : host.endsWith('xiaohongshu.com') ? 'xiaohongshu'
+    : (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) ? 'xiaohongshu'
     : host.includes('tiktok.com') ? 'tiktok'
     : 'douyin';
   const platformName = {
@@ -26,7 +26,13 @@
       .replace(/\s*[-–—]\s*(抖音|TikTok|小红书|Instagram|LinkedIn).*$/i, '')
       .replace(/的(抖音|小红书)$/, '')
       .trim();
-    return cleaned || `${platform}_author`;
+    if (cleaned) return cleaned;
+    if (platform === 'instagram') {
+      const reserved = new Set(['explore', 'reels', 'reel', 'p', 'tv', 'stories', 'accounts', 'direct']);
+      const m = String(location.pathname || '').match(/^\/([A-Za-z0-9._]+)\/?/);
+      if (m && !reserved.has(m[1].toLowerCase())) return m[1];
+    }
+    return `${platform}_author`;
   }
 
   // After the extension is reloaded/updated, content scripts in already
@@ -91,8 +97,9 @@
 
     if (event.data?.type !== 'YX_VIDEOS') return;
     const added = [];
-    for (const v of event.data.videos || []) {
-      if (!v?.id || (!v?.url && !v?.needsResolve)) continue;
+    for (const raw of event.data.videos || []) {
+      if (!raw?.id || (!raw?.url && !raw?.needsResolve)) continue;
+      const v = platform === 'linkedin' ? enrichLinkedInVideo(raw) : raw;
       const prev = capturedMap.get(v.id);
       if (prev?.url && v.needsResolve) continue;
       capturedMap.set(v.id, v);
@@ -162,8 +169,16 @@
         .then(() => chrome.storage.local.get(['detailResolveRisky']))
         .catch(() => ({}))
         .then((data) => {
+        const risky = platform === 'instagram' || platform === 'linkedin';
         window.postMessage(
-          { type: 'YX_RESOLVE', awemeId, resolveId, detailUrl, allowDetail: Boolean(data?.detailResolveRisky) || explicit },
+          {
+            type: 'YX_RESOLVE',
+            awemeId,
+            resolveId,
+            detailUrl,
+            // Risky platforms stay passive unless the user opted in.
+            allowDetail: risky ? Boolean(data?.detailResolveRisky) : true
+          },
           location.origin
         );
       });
@@ -175,7 +190,7 @@
     const patterns = platform === 'xiaohongshu'
       ? [/\/(?:explore|discovery\/item)\/([0-9a-f]{16,32})/i]
       : platform === 'instagram'
-        ? [/\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/]
+        ? [/\/(?:reels|reel|p|tv)\/([A-Za-z0-9_-]+)/]
         : platform === 'linkedin'
           ? [/activity[:-](\d{10,})/, /\/posts\/[^/?#]*-(\d{10,})-/]
           : [/\/video\/(\d+)/, /[?&]modal_id=(\d+)/];
@@ -205,8 +220,209 @@
     return Boolean(res?.ok);
   }
 
+  function cardRoot(el) {
+    if (!el?.closest) return el;
+    if (platform === 'linkedin') {
+      const card = el.closest('[componentkey^="update-card-"], .feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], article, [role="article"]');
+      if (card) return card;
+      let node = el;
+      for (let i = 0; i < 8 && node; i++, node = node.parentElement) {
+        if (node.querySelector?.('a[href*="/feed/update/urn:li:activity:"]')) return node;
+      }
+      return el;
+    }
+    return el.closest(
+      'article, [role="article"], [data-urn], [class*="feed-shared-update"], [data-e2e*="item"], [class*="ItemContainer"], [class*="item-container"], li'
+    ) || el;
+  }
+
+  function hasCardButton(el) {
+    if (!el) return false;
+    if (el.querySelector?.('.yx-card-dl-btn')) return true;
+    const root = cardRoot(el);
+    return Boolean(root && root !== el && root.querySelector?.('.yx-card-dl-btn'));
+  }
+
+  function instagramArticleMeta(root) {
+    const scope = root || document;
+    const videoEl = scope.querySelector?.('video');
+    let id = '';
+    let href = '';
+    for (const link of scope.querySelectorAll?.('a[href]') || []) {
+      const found = extractIdFromHref(link.getAttribute('href'));
+      if (found) { id = found; href = link.href; break; }
+    }
+    const reserved = new Set(['explore', 'reels', 'reel', 'p', 'tv', 'stories', 'accounts', 'direct']);
+    let author = '';
+    for (const link of scope.querySelectorAll?.('a[href]') || []) {
+      const path = (link.getAttribute('href') || '').split('?')[0];
+      const m = path.match(/^\/([A-Za-z0-9._]+)\/?$/);
+      if (m && !reserved.has(m[1].toLowerCase())) { author = m[1]; break; }
+    }
+    const caption = scope.querySelector?.('h1')?.textContent?.trim() || '';
+    return {
+      id,
+      href,
+      author,
+      caption,
+      poster: videoEl?.poster || videoEl?.getAttribute?.('poster') || '',
+      src: videoEl?.currentSrc || videoEl?.src || ''
+    };
+  }
+
+  function findCapturedVideo(containerEl, awemeId = null) {
+    if (awemeId && capturedMap.get(awemeId)?.url) return capturedMap.get(awemeId);
+    const root = (containerEl?.closest?.('article, [role="article"]')) || cardRoot(containerEl) || containerEl;
+    const ig = platform === 'instagram' ? instagramArticleMeta(root) : null;
+    const link = root ? findCardLink(root) : null;
+    const matchId = ig?.id || link?.id;
+    if (matchId && capturedMap.get(matchId)?.url) return capturedMap.get(matchId);
+    const poster = ig?.poster ||
+      root?.querySelector?.('video')?.getAttribute?.('poster') ||
+      root?.querySelector?.('video')?.poster || '';
+    const posterKey = String(poster || '').split('?')[0];
+    if (posterKey) {
+      for (const video of capturedMap.values()) {
+        const coverKey = String(video.cover || '').split('?')[0];
+        if (video.url && coverKey && (posterKey.includes(coverKey) || coverKey.includes(posterKey))) {
+          return video;
+        }
+      }
+    }
+    if (ig?.author || ig?.caption) {
+      for (const video of capturedMap.values()) {
+        if (!video.url) continue;
+        const authorOk = !ig.author || video.author === ig.author;
+        const captionOk = !ig.caption || (video.desc && ig.caption.includes(video.desc.slice(0, 40)));
+        if (authorOk && captionOk && (ig.author || ig.caption)) return video;
+      }
+    }
+    return awemeId ? capturedMap.get(awemeId) || null : null;
+  }
+
+  function parseLinkedInSources(scope) {
+    const urls = [];
+    const nodes = scope?.querySelectorAll?.('[data-sources], video, .video-js') || [];
+    for (const node of nodes) {
+      const raw = node.getAttribute?.('data-sources');
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw.replace(/&quot;/g, '"'));
+          const list = Array.isArray(parsed) ? parsed : parsed?.sources || [];
+          for (const item of list) {
+            const u = item?.src || item?.url;
+            if (typeof u === 'string') urls.push(u);
+          }
+        } catch (_) {}
+      }
+      const src = node.currentSrc || node.src || node.getAttribute?.('src') || '';
+      if (src) urls.push(src);
+    }
+    return urls.filter((u) => {
+      try {
+        const parsed = new URL(u, location.origin);
+        return parsed.protocol === 'https:' &&
+          parsed.hostname.endsWith('licdn.com') &&
+          (parsed.pathname.includes('.mp4') || parsed.pathname.includes('mp4-'));
+      } catch (_) {
+        return false;
+      }
+    });
+  }
+
+  function linkedInPoster(scope) {
+    const posterImg = scope.querySelector?.(
+      'div.video-js picture.vjs-poster img, picture.vjs-poster img, .vjs-poster img'
+    );
+    const posterSrc = posterImg?.currentSrc || posterImg?.src || posterImg?.getAttribute?.('src') || '';
+    if (posterSrc.startsWith('http')) return posterSrc;
+    const videoEl = scope.querySelector?.('video');
+    const poster = videoEl?.poster || videoEl?.getAttribute?.('poster') || '';
+    if (poster && poster.startsWith('http')) return poster;
+    const vjs = scope.querySelector?.('.vjs-poster');
+    const bg = vjs?.style?.backgroundImage || '';
+    const bgMatch = bg.match(/url\(["']?(https:[^"')]+)["']?\)/);
+    if (bgMatch) return bgMatch[1];
+    const player = scope.querySelector?.('.feed-shared-linkedin-video, .video-js, [data-sources]') || scope;
+    for (const img of player.querySelectorAll?.('img') || []) {
+      const src = img.currentSrc || img.src || '';
+      const cls = `${img.className || ''} ${img.getAttribute?.('alt') || ''}`;
+      if (!src.startsWith('http')) continue;
+      if (/avatar|profile-photo|presence|ghost|company-logo|banner/i.test(cls + src)) continue;
+      if (img.closest?.('.update-components-actor, .feed-shared-actor, .pv-top-card')) continue;
+      return src;
+    }
+    return '';
+  }
+
+  function stripLinkedInMore(text) {
+    return String(text || '')
+      .replace(/\s*(?:…|\.\.\.)\s*(?:更多|more|see more)\s*$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function linkedInAuthorFromDom(scope) {
+    for (const link of scope.querySelectorAll?.('a[href*="/company/"], a[href*="/in/"]') || []) {
+      const text = (link.querySelector?.('p')?.textContent || link.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) return text;
+    }
+    const authorNode = scope.querySelector?.(
+      '.update-components-actor__title span[aria-hidden="true"], .update-components-actor__name span[aria-hidden="true"], .feed-shared-actor__name, .update-components-actor__name, .update-components-actor__title'
+    );
+    return (authorNode?.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function enrichLinkedInVideo(video) {
+    if (!video?.id) return video;
+    const cards = document.querySelectorAll?.(
+      '[componentkey^="update-card-"], .feed-shared-update-v2, [data-urn*="activity"]'
+    ) || [];
+    for (const card of cards) {
+      const meta = linkedInMetaFromDom(card);
+      if (meta.id && meta.id !== String(video.id)) continue;
+      if (!meta.id && meta.cover && video.cover && meta.cover.split('?')[0] !== String(video.cover).split('?')[0]) continue;
+      if (!meta.id) continue;
+      return {
+        ...video,
+        author: meta.author || video.author,
+        desc: meta.desc || video.desc,
+        cover: meta.cover || video.cover,
+        pageUrl: meta.detailUrl || video.pageUrl,
+        detailUrl: meta.detailUrl || video.detailUrl
+      };
+    }
+    return video;
+  }
+
+  function linkedInMetaFromDom(root) {
+    const scope = cardRoot(root) || root || document;
+    const author = linkedInAuthorFromDom(scope);
+    const desc = stripLinkedInMore(
+      scope.querySelector?.('[data-testid="expandable-text-box"], [id^="translatable-commentary-"], .update-components-text, .feed-shared-update-v2__description, .break-words')
+        ?.textContent || ''
+    );
+    const urn = scope.getAttribute?.('data-urn') ||
+      scope.getAttribute?.('data-id') ||
+      scope.querySelector?.('[data-urn*="activity"], [data-id*="urn:li:activity"]')?.getAttribute?.('data-urn') ||
+      scope.querySelector?.('[data-id*="urn:li:activity"]')?.getAttribute?.('data-id') ||
+      '';
+    const urnId = String(urn).match(/(\d{10,})/)?.[1] || '';
+    const link = findCardLink(scope);
+    const urls = parseLinkedInSources(scope);
+    return {
+      id: link?.id || urnId || '',
+      author,
+      desc,
+      cover: linkedInPoster(scope),
+      detailUrl: link?.href || '',
+      src: urls[0] || '',
+      urls
+    };
+  }
+
   function attachButton(containerEl, awemeId = null, detailUrl = null) {
-    if (!containerEl || containerEl.querySelector(':scope > .yx-card-dl-btn')) return;
+    if (!containerEl || hasCardButton(containerEl) || containerEl.querySelector(':scope > .yx-card-dl-btn')) return;
     if (window.getComputedStyle(containerEl).position === 'static') {
       containerEl.style.position = 'relative';
     }
@@ -226,24 +442,29 @@
       let effectiveId = awemeId;
       let effectiveDetail = detailUrl;
       if (!effectiveId) {
-        const post = containerEl.closest('article, [role="article"]') || containerEl.parentElement;
+        const post = cardRoot(containerEl) || containerEl.parentElement;
         const found = post ? findCardLink(post) : null;
         if (found) { effectiveId = found.id; effectiveDetail = found.href; }
       }
-      const cachedHit = effectiveId ? capturedMap.get(effectiveId) : null;
-      let video = cachedHit?.url
-        ? cachedHit
-        : await resolveVideoOnDemand(containerEl, effectiveId, effectiveDetail, true);
-      if (!video?.url && platform !== 'instagram') video = await resolveViaHiddenFrame(effectiveId, effectiveDetail) || video;
-      if (!video) {
-        const videoEl = containerEl.querySelector('video');
-        const src = videoEl?.currentSrc || videoEl?.src;
+      let video = findCapturedVideo(containerEl, effectiveId);
+      if (!video?.url) {
+        video = await resolveVideoOnDemand(containerEl, effectiveId, effectiveDetail, true) || video;
+      }
+      if (!video?.url && platform !== 'instagram' && platform !== 'linkedin' && platform !== 'tiktok') {
+        video = await resolveViaHiddenFrame(effectiveId, effectiveDetail) || video;
+      }
+      if (!video?.url) {
+        const root = cardRoot(containerEl) || containerEl;
+        const videoEl = root.querySelector?.('video') || containerEl.querySelector('video');
+        const liMeta = platform === 'linkedin' ? linkedInMetaFromDom(root) : null;
+        const src = (liMeta?.src) || videoEl?.currentSrc || videoEl?.src;
         if (src && src.startsWith('https://')) {
           video = {
-            id: effectiveId || `dom_${Date.now()}`,
+            id: effectiveId || liMeta?.id || `dom_${Date.now()}`,
             platform,
-            author: getFallbackAuthor(),
-            desc: document.title,
+            author: liMeta?.author || getFallbackAuthor(),
+            desc: liMeta?.desc || document.title,
+            cover: liMeta?.cover || videoEl?.poster || '',
             url: src,
             urls: [src]
           };
@@ -289,7 +510,7 @@
 
   const CARD_LINK_SELECTORS = {
     xiaohongshu: 'a[href*="/explore/"], a[href*="/discovery/item/"]',
-    instagram: 'a[href*="/reel/"], a[href*="/p/"]',
+    instagram: 'a[href*="/reel/"], a[href*="/reels/"], a[href*="/p/"]',
     linkedin: 'a[href*="/posts/"], a[href*="/feed/update/"]'
   };
 
@@ -304,20 +525,32 @@
   }
 
   let showCardButton = true;
+  let showFloatingButtons = false;
   function applyCardButtonSetting() {
     document.documentElement.classList.toggle('yx-hide-card-btn', !showCardButton);
   }
+  function applyFloatingButtonsSetting() {
+    document.documentElement.classList.toggle('yx-show-floating', showFloatingButtons);
+  }
   try {
-    chrome.storage.local.get(['showCardButton']).then((data) => {
+    chrome.storage.local.get(['showCardButton', 'showFloatingButtons']).then((data) => {
       showCardButton = data?.showCardButton !== false;
+      showFloatingButtons = Boolean(data?.showFloatingButtons);
       applyCardButtonSetting();
+      applyFloatingButtonsSetting();
       if (showCardButton) scheduleDecorate();
     }).catch(() => {});
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || !changes.showCardButton) return;
-      showCardButton = changes.showCardButton.newValue !== false;
-      applyCardButtonSetting();
-      if (showCardButton) scheduleDecorate();
+      if (area !== 'local') return;
+      if (changes.showCardButton) {
+        showCardButton = changes.showCardButton.newValue !== false;
+        applyCardButtonSetting();
+        if (showCardButton) scheduleDecorate();
+      }
+      if (changes.showFloatingButtons) {
+        showFloatingButtons = Boolean(changes.showFloatingButtons.newValue);
+        applyFloatingButtonsSetting();
+      }
     });
   } catch (_) {}
 
@@ -327,30 +560,82 @@
   // with; streams are resolved on download.
   let domCollectTimer = null;
   function collectDomPlaceholders() {
+    const found = [];
+    if (platform === 'linkedin') {
+      const roots = new Set();
+      try { window.postMessage({ type: 'YX_LINKEDIN_SCAN' }, location.origin); } catch (_) {}
+      document.querySelectorAll(
+        '[componentkey^="update-card-"], .feed-shared-update-v2, [data-urn*="activity"], [data-id*="urn:li:activity"], article, video, [data-sources], .video-js, [data-vjs-player]'
+      ).forEach((el) => roots.add(cardRoot(el) || el));
+      for (const root of roots) {
+        const meta = linkedInMetaFromDom(root);
+        const urls = meta.urls || [];
+        if (!urls.length) continue;
+        let id = meta.id;
+        if (!id) {
+          let h = 5381;
+          const key = urls[0];
+          for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) >>> 0;
+          id = `h${h.toString(16)}`;
+        }
+        const prev = capturedMap.get(id);
+        const video = {
+          id,
+          platform,
+          author: meta.author || prev?.author || 'linkedin_author',
+          desc: (meta.desc || prev?.desc || '').slice(0, 200),
+          cover: meta.cover || prev?.cover || '',
+          createTime: prev?.createTime || null,
+          duration: prev?.duration || null,
+          pageUrl: meta.detailUrl || prev?.pageUrl || location.href,
+          detailUrl: meta.detailUrl || prev?.detailUrl || '',
+          url: urls[0],
+          urls,
+          needsResolve: false
+        };
+        if (prev && prev.url === video.url && prev.author === video.author && prev.desc === video.desc && prev.cover === video.cover) continue;
+        capturedMap.set(id, video);
+        found.push(video);
+      }
+      for (const [id, prev] of capturedMap.entries()) {
+        if (prev.platform !== 'linkedin' || !prev.url) continue;
+        const enriched = enrichLinkedInVideo(prev);
+        if (enriched.author !== prev.author || enriched.desc !== prev.desc || enriched.cover !== prev.cover) {
+          capturedMap.set(id, enriched);
+          found.push(enriched);
+        }
+      }
+    }
     const isXhsProfile = platform === 'xiaohongshu' && location.pathname.startsWith('/user/profile/');
-    if (!isXhsProfile) return;
+    if (isXhsProfile) {
     const author = document.querySelector('.user-name, [class*="userName"], h1')?.textContent?.trim() ||
       'xiaohongshu_author';
-    const found = [];
     const selector = 'a[href*="/explore/"], a[href*="/discovery/item/"]';
     document.querySelectorAll(selector).forEach((link) => {
       const href = link.getAttribute('href') || '';
       const id = extractIdFromHref(href);
       if (!id || capturedMap.has(id)) return;
       const card = link.closest('section, [class*="note-item"], [class*="noteItem"]') || link;
+      const looksVideo = Boolean(
+        card.querySelector('video') ||
+        card.querySelector('[class*="play-icon"], [class*="playIcon"], [class*="video-icon"]') ||
+        /\b\d{1,2}:\d{2}\b/.test(card.textContent || '')
+      );
+      if (!looksVideo) return;
       const img = card.querySelector('img') || link.querySelector('img');
       const title = card.querySelector('[class*="title"], [class*="desc"]')?.textContent?.trim() ||
         link.getAttribute('aria-label') || '';
       const video = {
         id, platform, author, desc: title.slice(0, 200),
         cover: img?.src || '', createTime: null, duration: null,
-        pageUrl: `https://www.xiaohongshu.com/explore/${id}`,
+        pageUrl: `${location.origin}/explore/${id}`,
         detailUrl: new URL(href, location.origin).href,
         url: '', urls: [], needsResolve: true
       };
       capturedMap.set(id, video);
       found.push(video);
     });
+    }
     if (found.length) {
       updateBadgeCount();
       syncToBackground(found);
@@ -378,13 +663,17 @@
       const card = platform === 'xiaohongshu'
         ? link.closest('section, [class*="note-item"], [class*="noteItem"]')
         : platform === 'tiktok' || platform === 'douyin'
-          ? link.closest('[data-e2e*="item"], [class*="ItemContainer"], [class*="item-container"], li')
+          ? link.closest('[data-e2e*="item"], [data-e2e*="explore"], [class*="ItemContainer"], [class*="item-container"], [class*="DivItemContainer"], li')
           : platform === 'instagram'
             ? link.closest('article, [role="article"]') || link.parentElement
-            : null;
+            : platform === 'linkedin'
+              ? link.closest('[data-urn], [class*="feed-shared-update"], article')
+              : null;
       const target = card || link;
       const rect = target.getBoundingClientRect();
-      if (rect.width < 90 || rect.height < 90) continue;
+      const linkRect = link.getBoundingClientRect();
+      if (Math.max(rect.width, linkRect.width) < 90 || Math.max(rect.height, linkRect.height) < 90) continue;
+      if (hasCardButton(target)) continue;
       attachButton(target, awemeId, link.href);
     }
 
@@ -398,9 +687,10 @@
       const post = v.closest(
         'article, [role="article"], [data-urn], [class*="feed-shared-update"]'
       );
+      if (hasCardButton(post || wrapper)) continue;
       const cardLink = post ? findCardLink(post) : null;
       attachButton(
-        wrapper,
+        post || wrapper,
         cardLink?.id || currentPageId(),
         cardLink?.href || null
       );
@@ -500,12 +790,25 @@
       sendResponse({ videos: Array.from(capturedMap.values()) });
       return true;
     }
+    if (msg?.type === 'GET_ACTIVE_VIDEO') {
+      getActiveVideo()
+        .then((video) => sendResponse({ video: video || null }))
+        .catch(() => sendResponse({ video: null }));
+      return true;
+    }
     if (msg?.type === 'RESOLVE_VIDEO') {
       const detailUrl = msg.detailUrl || capturedMap.get(msg.id)?.detailUrl || null;
+      const cached = msg.id ? capturedMap.get(msg.id) : null;
+      if (cached?.url) {
+        sendResponse({ video: cached, error: null });
+        return true;
+      }
       resolveVideoOnDemand(null, msg.id || null, detailUrl, true)
         .then(async (video) => {
-          if (!video?.url) video = await resolveViaHiddenFrame(msg.id, detailUrl);
-          sendResponse({ video: video || null, error: resolveVideoOnDemand.lastError || null });
+          if (!video?.url && platform !== 'instagram' && platform !== 'linkedin' && platform !== 'tiktok') {
+            video = await resolveViaHiddenFrame(msg.id, detailUrl);
+          }
+          sendResponse({ video: video || cached || null, error: resolveVideoOnDemand.lastError || null });
         })
         .catch(() => sendResponse({ video: null }));
       return true;
