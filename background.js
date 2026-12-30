@@ -656,7 +656,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         chrome.runtime.sendMessage({
           type: 'BATCH_PROGRESS', done: i + 1, total: list.length, ok, failed
         }).catch(() => {});
-        const risky = ['instagram', 'linkedin'].includes(senderPlatform);
+        const itemPlatform = list[i]?.platform || senderPlatform;
+        const risky = ['instagram', 'linkedin', 'tiktok'].includes(itemPlatform);
         await new Promise((r) => setTimeout(r, risky ? 800 + Math.random() * 1200 : 400 + Math.random() * 600));
       }
       sendResponse({ ok: failed === 0, count: list.length, succeeded: ok, failed });

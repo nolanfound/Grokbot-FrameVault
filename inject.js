@@ -167,14 +167,20 @@
   function collectUrls(video) {
     if (!video) return [];
     const raw = [];
+    const qualityOf = (item) => {
+      const width = Number(item?.width || item?.Width || item?.play_addr?.width || item?.PlayAddr?.Width || 0);
+      const height = Number(item?.height || item?.Height || item?.play_addr?.height || item?.PlayAddr?.Height || 0);
+      const bitrate = Number(item?.bit_rate || item?.bitRate || item?.Bitrate || 0);
+      return (width * height) * 1e6 + bitrate;
+    };
     if (Array.isArray(video.bit_rate) && video.bit_rate.length > 0) {
-      const sorted = [...video.bit_rate].sort((a, b) => (b.bit_rate || 0) - (a.bit_rate || 0));
+      const sorted = [...video.bit_rate].sort((a, b) => qualityOf(b) - qualityOf(a));
       for (const item of sorted) {
         if (Array.isArray(item?.play_addr?.url_list)) raw.push(...item.play_addr.url_list);
       }
     }
     if (Array.isArray(video.bitRateList) && video.bitRateList.length > 0) {
-      const sorted = [...video.bitRateList].sort((a, b) => (b.bitRate || 0) - (a.bitRate || 0));
+      const sorted = [...video.bitRateList].sort((a, b) => qualityOf(b) - qualityOf(a));
       for (const item of sorted) {
         const list = Array.isArray(item?.playAddr)
           ? item.playAddr.map((p) => p?.src || p)
@@ -184,7 +190,7 @@
     }
     if (typeof video.playApi === 'string' && video.playApi) raw.push(video.playApi);
     if (Array.isArray(video.bitrateInfo) && video.bitrateInfo.length > 0) {
-      const sorted = [...video.bitrateInfo].sort((a, b) => (b.Bitrate || 0) - (a.Bitrate || 0));
+      const sorted = [...video.bitrateInfo].sort((a, b) => qualityOf(b) - qualityOf(a));
       for (const item of sorted) {
         const list = item?.PlayAddr?.UrlList || item?.PlayAddr?.urlList || [];
         if (Array.isArray(list)) raw.push(...list);
@@ -319,7 +325,17 @@
     if (!rawItem || typeof rawItem !== 'object') return null;
     const note = rawItem.noteCard || rawItem.note_card || rawItem.note || rawItem;
     if (!note || typeof note !== 'object') return null;
-    const isVideoNote = Boolean(note.video) || note.type === 'video' || rawItem.type === 'video';
+    const noteType = String(note.type || rawItem.type || note.noteType || rawItem.noteType || '').toLowerCase();
+    if (noteType === 'normal' || noteType === 'image' || noteType === 'images') return null;
+    const video = note.video;
+    const hasVideoMedia = Boolean(
+      video && typeof video === 'object' && (
+        video.media || video.mediaV2 ||
+        video.consumer?.originVideoKey || video.consumer?.origin_video_key ||
+        video.media?.stream
+      )
+    );
+    const isVideoNote = noteType === 'video' || hasVideoMedia;
     if (!isVideoNote) return null;
     const id = note.noteId || note.note_id || note.id || rawItem.id;
     if (!id || !/^[0-9a-f]{16,32}$/i.test(String(id))) return null;
@@ -372,8 +388,59 @@
 
   function textOf(v) {
     if (typeof v === 'string') return v.trim();
-    if (v && typeof v.text === 'string') return v.text.trim();
+    if (!v || typeof v !== 'object') return '';
+    if (typeof v.text === 'string') return v.text.trim();
+    if (v.text && typeof v.text === 'object') return textOf(v.text);
+    if (typeof v.accessibilityText === 'string') return v.accessibilityText.trim();
     return '';
+  }
+
+  function decodeEfg(url) {
+    try {
+      const efg = new URL(url).searchParams.get('efg');
+      if (!efg) return '';
+      const padded = efg.replace(/-/g, '+').replace(/_/g, '/');
+      const raw = typeof atob === 'function' ? atob(padded) : '';
+      return String(raw || '').toLowerCase();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function isInstagramVideoOnly(version) {
+    if (!version || typeof version !== 'object') return false;
+    if (version.has_audio === false || version.hasAudio === false) return true;
+    const url = String(version.url || '');
+    const efg = decodeEfg(url);
+    if (/dash|video_only|vp9|bytevc1.*dash/.test(efg) && !/progressive|xpv_progressive/.test(efg)) {
+      return true;
+    }
+    if (/\/dash\//i.test(url) || /[?&]dl=0(?:&|$)/.test(url)) return true;
+    const type = Number(version.type);
+    // 101/102/103 are the historical progressive muxed tiers.
+    if (Number.isFinite(type) && type > 0 && type < 100) return true;
+    return false;
+  }
+
+  function instagramAuthor(obj, media) {
+    return (
+      media?.user?.username ||
+      media?.owner?.username ||
+      obj?.user?.username ||
+      obj?.owner?.username ||
+      media?.caption?.user?.username ||
+      ''
+    );
+  }
+
+  function instagramCaption(obj, media) {
+    return (
+      textOf(media?.caption) ||
+      textOf(media?.edge_media_to_caption?.edges?.[0]?.node) ||
+      textOf(obj?.caption) ||
+      textOf(obj?.edge_media_to_caption?.edges?.[0]?.node) ||
+      ''
+    );
   }
 
   function toInstagramVideoObj(obj) {
@@ -382,32 +449,34 @@
       : (obj.media && (Array.isArray(obj.media.video_versions) || typeof obj.media.video_url === 'string')
         ? obj.media
         : obj);
-    let urls = [];
-    if (Array.isArray(media.video_versions) && media.video_versions.length > 0) {
-      const versions = [...media.video_versions]
-        .filter((v) => typeof v?.url === 'string')
-        .sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0));
-      urls = dedupeUrls(versions.map((v) => v.url));
-    }
-    if (urls.length === 0 && typeof media.video_url === 'string') {
-      urls = dedupeUrls([media.video_url]);
-    }
+    const versions = Array.isArray(media.video_versions)
+      ? media.video_versions.filter((v) => typeof v?.url === 'string')
+      : [];
+    const byArea = (a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0);
+    const muxed = versions.filter((v) => !isInstagramVideoOnly(v)).sort(byArea);
+    const videoOnly = versions.filter((v) => isInstagramVideoOnly(v)).sort(byArea);
+    const urls = dedupeUrls([
+      ...muxed.map((v) => v.url),
+      ...(typeof media.video_url === 'string' ? [media.video_url] : []),
+      ...videoOnly.map((v) => v.url)
+    ]);
     if (urls.length === 0) return null;
-    const code = media.code || media.shortcode || '';
-    const id = code || media.pk || media.id;
+    const code = media.code || media.shortcode || obj.code || obj.shortcode || '';
+    const id = code || media.pk || media.id || obj.pk || obj.id;
     if (!id) return null;
     const cover =
       media.image_versions2?.candidates?.[0]?.url ||
-      media.display_url || media.thumbnail_src || '';
-    const duration = Number(media.video_duration);
+      media.display_url || media.thumbnail_src ||
+      obj.display_url || '';
+    const duration = Number(media.video_duration ?? obj.video_duration);
+    const author = instagramAuthor(obj, media);
     return {
       id: String(id),
       platform,
-      author: media.user?.username || media.owner?.username || 'instagram_author',
-      desc: textOf(media.caption) ||
-        textOf(media.edge_media_to_caption?.edges?.[0]?.node),
+      author: author || 'instagram_author',
+      desc: instagramCaption(obj, media),
       cover: normalizeUrl(cover),
-      createTime: toEpochSeconds(media.taken_at ?? media.taken_at_timestamp),
+      createTime: toEpochSeconds(media.taken_at ?? media.taken_at_timestamp ?? obj.taken_at),
       duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
       pageUrl: code ? `https://www.instagram.com/reel/${code}/` : pageUrl(),
       url: urls[0],
@@ -475,19 +544,30 @@
       try { id = hashId(new URL(urls[0]).pathname); } catch (_) { return null; }
     }
     const durationMs = Number(obj.duration ?? obj.videoPlayMetadata?.duration);
+    const thumb =
+      obj.thumbnail?.url ||
+      obj.videoPlayMetadata?.thumbnail?.url ||
+      obj.videoPlayMetadata?.thumbnail?.artifacts?.[0]?.fileIdentifyingUrlPathSegment ||
+      obj.poster || obj.image?.url ||
+      obj.thumbnails?.[0]?.url ||
+      obj.playerParams?.thumbnail ||
+      '';
+    const thumbUrl = typeof thumb === 'string' && thumb.startsWith('http')
+      ? thumb
+      : (obj.videoPlayMetadata?.thumbnail?.rootUrl && typeof thumb === 'string'
+        ? `${obj.videoPlayMetadata.thumbnail.rootUrl}${thumb}`
+        : '');
     return {
       id: String(id),
       platform,
       author:
         textOf(obj.actor?.name) || textOf(obj.author?.name) ||
-        textOf(obj.owner?.name) || textOf(obj.name) || 'linkedin_author',
+        textOf(obj.owner?.name) || textOf(obj.actor?.name?.text) ||
+        textOf(obj.name) || 'linkedin_author',
       desc:
-        textOf(obj.commentary) || textOf(obj.description) ||
-        textOf(obj.title) || textOf(obj.text),
-      cover: normalizeUrl(
-        obj.thumbnail?.url || obj.poster || obj.image?.url ||
-        obj.thumbnails?.[0]?.url || ''
-      ),
+        textOf(obj.commentary) || textOf(obj.commentary?.text) ||
+        textOf(obj.description) || textOf(obj.title) || textOf(obj.text),
+      cover: normalizeUrl(thumbUrl),
       createTime: toEpochSeconds(obj.createdAt ?? obj.publishedAt ?? obj.created_time),
       duration: Number.isFinite(durationMs) && durationMs > 0
         ? Math.round(durationMs > 10000 ? durationMs / 1000 : durationMs)
@@ -535,7 +615,13 @@
     const byId = new Map();
     for (const v of videos) if (v?.id && (v?.url || v?.needsResolve)) {
       const prev = byId.get(v.id);
-      if (!prev || (prev.needsResolve && v.url)) byId.set(v.id, v);
+      if (!prev) {
+        byId.set(v.id, v);
+        continue;
+      }
+      const prevScore = (prev.url ? 4 : 0) + (prev.author && !/_(author)$/.test(prev.author) ? 2 : 0) + (prev.desc ? 1 : 0) + (prev.cover ? 1 : 0);
+      const nextScore = (v.url ? 4 : 0) + (v.author && !/_(author)$/.test(v.author) ? 2 : 0) + (v.desc ? 1 : 0) + (v.cover ? 1 : 0);
+      if (nextScore > prevScore || (prev.needsResolve && v.url)) byId.set(v.id, { ...prev, ...v, cover: v.cover || prev.cover, desc: v.desc || prev.desc, author: (!v.author || /_(author)$/.test(v.author)) ? prev.author : v.author });
     }
     if (byId.size) post('YX_VIDEOS', { videos: Array.from(byId.values()).slice(0, 300) });
   }
@@ -598,6 +684,18 @@
           try { found.push(...scanObject(JSON.parse(text), targetId, 10)); } catch (_) {}
         }
       } catch (_) {}
+      if (platform === 'linkedin') {
+        try {
+          const codes = document.querySelectorAll ? document.querySelectorAll('code') : [];
+          let count = 0;
+          for (const el of codes) {
+            if (count++ > 80) break;
+            const text = (el?.textContent || '').trim();
+            if (!text.startsWith('{') || text.length > 4 * 1024 * 1024) continue;
+            try { found.push(...scanObject(JSON.parse(text), targetId, 12, 20000)); } catch (_) {}
+          }
+        } catch (_) {}
+      }
       return found;
     }
     if (isXhs) {
@@ -1028,7 +1126,10 @@
       video = await resolveInstagramByCode(effectiveId);
     }
     if (!video && effectiveId) {
+      // LinkedIn / Instagram stay passive-first: only hit detail pages when
+      // the user opted in. Extra automatic fetches are what trip 403/429.
       if (isRiskyPlatform && !allowDetail) detailLastError = 'disabled';
+      else if (platform === 'linkedin' && !allowDetail) detailLastError = 'disabled';
       else video = await resolveFromDetailPage(effectiveId, detailUrl);
     }
     post('YX_RESOLVED', {
@@ -1089,8 +1190,12 @@
   XMLHttpRequest.prototype.send = function (...args) {
     this.addEventListener('load', function () {
       try {
+        if (!shouldCaptureRequest(this.__yxUrl)) return;
+        if (this.responseType === 'json' && this.response && typeof this.response === 'object') {
+          emitVideos(extractFromPayload(this.response));
+          return;
+        }
         if (
-          shouldCaptureRequest(this.__yxUrl) &&
           (this.responseType === '' || this.responseType === 'text') &&
           this.responseText.length < 8 * 1024 * 1024
         ) {

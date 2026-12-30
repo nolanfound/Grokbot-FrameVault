@@ -386,7 +386,16 @@ document.getElementById('clear-history-btn').addEventListener('click', async () 
   setStatus('已下载记录已清除', 'ok');
 });
 
-chrome.tabs.onActivated.addListener(loadVideos);
+chrome.tabs.onActivated.addListener(() => {
+  setStatus('');
+  loadVideos();
+});
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (tabId === currentTabId && (changeInfo.status === 'loading' || changeInfo.url)) {
+    setStatus('');
+    loadVideos();
+  }
+});
 loadDownloaded().then(loadVideos);
 
 

@@ -25,6 +25,7 @@ function loadInject({ hostname, pathname = '/', initialState = null, fetchPayloa
     clearTimeout,
     setInterval: () => 0,
     URL,
+    atob,
     location: {
       hostname,
       pathname,
@@ -38,6 +39,7 @@ function loadInject({ hostname, pathname = '/', initialState = null, fetchPayloa
       title: 'test',
       getElementById: () => null,
       querySelector: () => null,
+      querySelectorAll: () => [],
       addEventListener() {}
     },
     XMLHttpRequest: class {
@@ -911,6 +913,132 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
     }
   }, { tab: { id: 12, url: 'https://www.rednote.com/explore/65a1b2c3d4e5f60718293a4f' } });
   ok('background: rednote download starts', dl.ok === true && downloads.length === 1);
+}
+
+// ---- Instagram muxed audio+video preferred over DASH video-only ----
+{
+  const dashEfg = Buffer.from(JSON.stringify({ vencode_tag: 'dash_baseline_720p' })).toString('base64');
+  const progEfg = Buffer.from(JSON.stringify({ vencode_tag: 'xpv_progressive' })).toString('base64');
+  const payload = { items: [{
+    code: 'CmuxedFirst',
+    user: { username: 'audio.user' },
+    caption: { text: 'muxed caption' },
+    video_versions: [
+      { type: 101, url: `https://scontent.cdninstagram.com/dash.mp4?efg=${dashEfg}`, width: 1080, height: 1920 },
+      { type: 102, url: `https://scontent.cdninstagram.com/muxed.mp4?efg=${progEfg}`, width: 720, height: 1280 }
+    ]
+  }] };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.instagram.com', pathname: '/reels/', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.instagram.com/api/v1/clips/home/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('instagram: muxed audio+video preferred over higher-res video-only',
+    v?.url.includes('muxed.mp4') && v.author === 'audio.user' && v.desc === 'muxed caption');
+}
+
+{
+  const payload = { items: [{
+    pk: '999',
+    code: 'CownerMeta',
+    owner: { username: 'owner.user' },
+    caption: { text: 'owner caption' },
+    video_url: 'https://scontent.cdninstagram.com/owner.mp4'
+  }] };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.instagram.com', pathname: '/reels/', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.instagram.com/api/v1/feed/timeline/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('instagram: owner username and caption extracted',
+    v?.author === 'owner.user' && v.desc === 'owner caption' && v.id === 'CownerMeta');
+}
+
+// ---- LinkedIn nested Voyager metadata ----
+{
+  const payload = { elements: [{
+    entityUrn: 'urn:li:activity:7300000000000000011',
+    actor: { name: { text: 'Acme Studio' } },
+    commentary: { text: { text: 'linkedin nested caption' } },
+    videoPlayMetadata: {
+      thumbnail: { url: 'https://media.licdn.com/dms/image/thumb.jpg' },
+      progressiveStreams: [
+        { bitRate: 800000, width: 640, height: 360, streamingLocations: [{ url: 'https://dms.licdn.com/playlist/vid/low.mp4' }] },
+        { bitRate: 2400000, width: 720, height: 1280, streamingLocations: [{ url: 'https://dms.licdn.com/playlist/vid/high.mp4' }] }
+      ]
+    }
+  }] };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.linkedin.com', pathname: '/feed/', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.linkedin.com/voyager/api/feed/updates');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('linkedin: nested author/caption/thumbnail extracted',
+    v?.author === 'Acme Studio' && v.desc === 'linkedin nested caption' &&
+    v.cover.includes('media.licdn.com') && v.url.includes('high.mp4'));
+}
+
+// ---- Xiaohongshu image-only notes are not videos ----
+{
+  const payload = { data: { notes: [{
+    id: '65f0a1b2c3d4e5f60718293aa',
+    note_card: {
+      note_id: '65f0a1b2c3d4e5f60718293aa',
+      type: 'normal',
+      display_title: 'image carousel',
+      user: { nickname: 'img_author' },
+      video: {},
+      cover: { url_default: 'https://sns-img.xhscdn.com/img.jpg' }
+    }
+  }] } };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.xiaohongshu.com', pathname: '/user/profile/abc', fetchPayload: payload
+  });
+  await sandbox.fetch('https://edith.xiaohongshu.com/api/sns/web/v1/user_posted?user_id=abc');
+  await tick();
+  const videos = messages.filter((m) => m.type === 'YX_VIDEOS').flatMap((m) => m.videos || []);
+  ok('xiaohongshu: image-only normal notes are not listed as videos', videos.length === 0);
+}
+
+// ---- Highest resolution wins when bitrate is similar ----
+{
+  const payload = { itemList: [{
+    id: '7300000000000000005', desc: 'res test', author: { uniqueId: 'restest' },
+    video: {
+      bitrateInfo: [
+        { Bitrate: 3000000, Width: 576, Height: 1024, PlayAddr: { UrlList: ['https://v16.tiktokcdn.com/576.mp4'] } },
+        { Bitrate: 2800000, Width: 1080, Height: 1920, PlayAddr: { UrlList: ['https://v16.tiktokcdn.com/1080.mp4'] } }
+      ]
+    }
+  }] };
+  const { sandbox, messages } = loadInject({
+    hostname: 'www.tiktok.com', pathname: '/explore', fetchPayload: payload
+  });
+  await sandbox.fetch('https://www.tiktok.com/api/explore/item_list/');
+  await tick();
+  const v = messages.find((m) => m.type === 'YX_VIDEOS')?.videos?.[0];
+  ok('tiktok: higher resolution preferred over slightly higher bitrate',
+    v?.url === 'https://v16.tiktokcdn.com/1080.mp4');
+}
+
+{
+  const contentCode = fs.readFileSync(path.join(src, 'content.js'), 'utf8');
+  ok('content: card button dedup checks ancestor/descendant containers',
+    contentCode.includes('function hasCardButton') && contentCode.includes('function cardRoot'));
+  ok('content: instagram card click matches already captured videos',
+    contentCode.includes('function findCapturedVideo') &&
+      contentCode.includes('findCapturedVideo(containerEl, effectiveId)'));
+  ok('content: xiaohongshu profile placeholders require video heuristics',
+    contentCode.includes('if (!looksVideo) return;'));
+  ok('content: linkedin stays passive-first without hidden iframe',
+    contentCode.includes("platform !== 'linkedin'") &&
+      contentCode.includes('allowDetail: risky ? Boolean(data?.detailResolveRisky) : true'));
+  const sidepanelCode = fs.readFileSync(path.join(src, 'sidepanel.js'), 'utf8');
+  ok('sidepanel: tab switch clears stale status banner',
+    /onActivated\.addListener\(\(\) => \{\s*setStatus\(''\);/.test(sidepanelCode));
 }
 
 // ---- Manifest / package sanity ----
